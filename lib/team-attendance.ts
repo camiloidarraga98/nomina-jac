@@ -588,9 +588,9 @@ async function kiosk(request: Request, db: D1Database, notify: (notice: string) 
 export async function teamAttendance(request: Request, env: Env, notify: (notice: string) => void): Promise<Response | null> {
   const url = new URL(request.url),
     path = url.pathname;
-  const panel = [
-    '/asistencia-equipo',
-    '/asistencia-equipo/',
+  const page = path === '/asistencia-equipo' || path === '/asistencia-equipo/';
+  const frame = path === '/asistencia-equipo/panel';
+  const panel = page || frame || [
     '/asistencia-equipo/team.js',
     '/asistencia-equipo/team.css',
     '/asistencia-equipo/team-overview.js',
@@ -613,23 +613,27 @@ export async function teamAttendance(request: Request, env: Env, notify: (notice
     const bearer = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(request.headers.get('authorization') || '')?.[1];
     const token = bearer || sessionToken(request.headers.get('cookie') || '', url.protocol === 'https:');
     if (!/^[A-Za-z0-9_-]{43}$/.test(token)) {
-      if (panel && !path.includes('.'))
+      if (page)
         return new Response(null, {
           status: 303,
-          headers: { ...privateHeaders, Location: '/acceso?returnTo=%2Fasistencia-equipo%2F' }
+          headers: { ...privateHeaders, Location: '/acceso?returnTo=%2Fasistencia-equipo' }
         });
       return error('Inicia sesión con tu cuenta administradora.', 401);
     }
     const hash = tokenHash(token);
     if (!(await env.DB.prepare(adminQuery).bind(hash).first()))
       return error('Se requiere una sesión administradora de JAC.', 403);
+    if (page) {
+      // Canonical navigation is rendered by the same shell as CRM and Itinerarios.
+      if (path.endsWith('/')) return new Response(null, {
+        status: 308, headers: { ...privateHeaders, Location: '/asistencia-equipo' + url.search }
+      });
+      return null;
+    }
     if (panel) {
-      if (path === '/asistencia-equipo')
-        return new Response(null, {
-          status: 308,
-          headers: { ...privateHeaders, Location: '/asistencia-equipo/' }
-        });
-      url.pathname = '/attendance/' + (path.split('/').at(-1) || 'team.html');
+      if (frame && request.headers.get('sec-fetch-dest') === 'document')
+        return new Response(null, { status:303, headers:{ ...privateHeaders, Location:'/asistencia-equipo' } });
+      url.pathname = '/attendance/' + (frame ? 'team.html' : path.split('/').at(-1));
       let asset = await env.ASSETS.fetch(new Request(url, { method: request.method }));
       if (url.pathname === '/attendance/team.html' && [301, 302, 307, 308].includes(asset.status)) {
         const canonical = new URL(asset.headers.get('location') || url.href, url);
@@ -641,8 +645,12 @@ export async function teamAttendance(request: Request, env: Env, notify: (notice
       for (const [key, value] of Object.entries(privateHeaders)) headers.set(key, value);
       headers.set(
         'Content-Security-Policy',
-        "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src blob:; media-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+        "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src blob:; media-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors " + (frame ? "'self'" : "'none'")
       );
+      if (frame) {
+        headers.set('X-Frame-Options', 'SAMEORIGIN');
+        headers.set('Permissions-Policy', 'camera=(self), microphone=()');
+      }
       return new Response(asset.body, { status: asset.status, headers });
     }
     if (request.method === 'GET') return await adminFeed(env.DB, hash, url.searchParams);

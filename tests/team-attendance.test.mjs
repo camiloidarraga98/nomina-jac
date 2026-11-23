@@ -57,9 +57,22 @@ test('two independent kiosks share attendance only with ordinary JAC administrat
   assert.equal((await admin({})).status, 401);
   assert.equal((await admin({ Authorization: 'Bearer ' + staff })).status, 403);
   assert.equal((await call('/asistencia-equipo/')).status, 303);
-  const panel = await call('/asistencia-equipo/', other);
+  const bookmark = await call('/asistencia-equipo/', other);
+  assert.equal(bookmark.status, 308);
+  assert.equal(bookmark.headers.get('location'), '/asistencia-equipo');
+  const shell = await call('/asistencia-equipo', other);
+  assert.equal(shell.status, 200);
+  const shellHtml = await shell.text();
+  assert.match(shellHtml, /Navegación principal/);
+  assert.match(shellHtml, /href="\/itinerarios"/);
+  assert.match(shellHtml, /src="\/asistencia-equipo\/panel"/);
+  const panel = await call('/asistencia-equipo/panel', other);
   assert.equal(panel.status, 200);
+  assert.match(panel.headers.get('content-security-policy'), /frame-ancestors 'self'/);
   assert.match(await panel.text(), /Asistencia del equipo/);
+  assert.equal((await call('/asistencia-equipo/panel')).status, 401);
+  assert.equal((await call('/asistencia-equipo/panel', {Authorization:'Bearer '+staff})).status, 403);
+  assert.equal((await call('/asistencia-equipo', {Authorization:'Bearer '+staff})).status, 403);
   const uid = randomUUID(),
     person = { action: 'person', id: uid, name: 'Empleado ficticio', code: 'TEST-01' };
   assert.equal((await admin({ Cookie: 'jac_session=' + second }, person)).status, 403);

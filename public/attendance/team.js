@@ -409,6 +409,7 @@ function formHandler(form, action) {
   };
 }
 function startAdmin() {
+  if (!bridge && window.parent !== window) document.documentElement.classList.add('in-jac');
   photoEditor = new window.AttendancePhotoEditor();
   dashboard = new window.AttendanceDashboard((person, date) => {
     fill($('filter'), people, 'Todo el equipo');

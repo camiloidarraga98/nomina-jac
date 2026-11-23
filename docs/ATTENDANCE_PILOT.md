@@ -8,7 +8,7 @@ En un dispositivo nuevo puedes ver la pantalla con el indicador **Por habilitar*
 
 ## Historial compartido
 
-En la web abre **Configuración general → Asistencia**. En JACNomina abre **Gestión → Asistencia** con tu cuenta administradora habitual. Ambos consultan la misma base D1. El historial compartido empieza con las nuevas marcaciones. Las marcaciones anteriores del piloto siguen en su dispositivo.
+En el menú principal de la web abre **Asistencia**, junto a **Itinerarios**. La navegación de JAC sigue disponible mientras consultas las fichas. También puedes entrar desde **Configuración general → Asistencia**. En JACNomina abre **Gestión → Asistencia** con tu cuenta administradora habitual. Ambos consultan la misma base D1. El historial compartido empieza con las nuevas marcaciones. Las marcaciones anteriores del piloto siguen en su dispositivo.
 
 **Resumen** muestra en verde a quienes tienen una entrada abierta, incluso si entraron el día anterior. Selecciona una persona para ver su ficha, su foto de perfil elegida y sus jornadas. Si todavía no tiene foto, verás sus iniciales. Las horas corresponden a Colombia. El promedio y el acumulado usan las jornadas cuya salida ocurrió en los últimos siete días calendario. Dos entradas consecutivas conservan la primera y dos salidas consecutivas cierran una sola jornada. Una salida sin entrada consta en Marcaciones. Las revisiones y las marcaciones que llegan al sincronizar un kiosco actualizan el resumen.
 

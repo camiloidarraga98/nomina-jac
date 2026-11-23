@@ -164,3 +164,8 @@
 #profilePhotoEditor::backdrop {background:#112d4099;}
 #profilePhotoStatus:empty {margin:0;}
 #profilePhotoEditor .choices {margin-top:16px;justify-content:flex-end;}
+
+html.in-jac,.in-jac body,.in-jac #admin {background:transparent;min-height:0;}
+.in-jac #admin .admin-head {display:none;}
+.in-jac #admin .content {max-width:none;padding:18px 0 4px;}
+.in-jac dialog[open] {top:var(--dialog-midpoint,50%);bottom:auto;transform:translateY(-50%);margin:0 auto;max-height:var(--dialog-space,90vh);overflow:auto;}

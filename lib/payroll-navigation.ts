@@ -1,7 +1,7 @@
 export const attendanceHref='/asistencia/';
 import {hasSection,type AccessUser} from './payroll-permissions';
 // Navigation only: these paths never execute payroll commands.
-export const sectionPaths:Record<string,string>={musica:'/musica',fotografia:'/fotografia',crm:'/crm',gastos:'/gastos-de-viaje',configuracion:'/configuracion',notificaciones:'/configuracion/notificaciones',conexiones:'/configuracion/conexiones',quincena:'/',agenda:'/agenda',itinerarios:'/itinerarios',alertas:'/alertas',personal:'/personal',reglas:'/conceptos',archivo:'/archivo',correos:'/correos',cuenta:'/mi-cuenta',usuarios:'/usuarios'};
+export const sectionPaths:Record<string,string>={asistencia:'/asistencia-equipo',musica:'/musica',fotografia:'/fotografia',crm:'/crm',gastos:'/gastos-de-viaje',configuracion:'/configuracion',notificaciones:'/configuracion/notificaciones',conexiones:'/configuracion/conexiones',quincena:'/',agenda:'/agenda',itinerarios:'/itinerarios',alertas:'/alertas',personal:'/personal',reglas:'/conceptos',archivo:'/archivo',correos:'/correos',cuenta:'/mi-cuenta',usuarios:'/usuarios'};
 export const tabPaths:Record<string,string>={shows:'/',novedades:'/quincena/novedades',gastosShow:'/quincena/gastos',recorridos:'/quincena/recorridos',horas:'/quincena/horas',pagos:'/quincena/liquidacion'};
 export type PayrollRoute={view:string;tab:string};
 export function payrollRoute(pathname:string):PayrollRoute|null{
@@ -24,6 +24,7 @@ export function canViewSection(user:AccessUser,view:string):boolean {
  if(view==='alertas')return hasSection(user,'alerts');
  if(view==='musica')return hasSection(user,'music');
  if(view==='fotografia')return hasSection(user,'media');
+ if(view==='asistencia')return !user.legacy&&user.isOwner&&hasSection(user,'crm');
  if(view==='crm')return user.isOwner&&hasSection(user,'crm');
  if(view==='gastos')return hasSection(user,'itineraries');
  if(view==='notificaciones')return ['itineraries','alerts','boarding','media'].some(k=>hasSection(user,k as 'itineraries'|'alerts'|'boarding'|'media'));

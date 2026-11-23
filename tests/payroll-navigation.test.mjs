@@ -25,6 +25,17 @@ test('enlaces directos conservan sección, pestaña y período al renderizar en 
  }
  await assert.rejects(()=>m.Section({params:Promise.resolve({section:['desconocida']}),searchParams:Promise.resolve({})}),/NOT_FOUND/);
 });
+test('Asistencia es una sección del menú para administradores con sesión propia',async()=>{
+ const route=m.payrollRoute('/asistencia-equipo');
+ assert.equal(route.view,'asistencia');
+ assert.equal(m.payrollHref('asistencia'),'/asistencia-equipo');
+ assert.equal(m.canViewSection({...owner,legacy:true},route.view),false);
+ assert.equal(m.canViewSection({...owner,isOwner:false,sections:['crm']},route.view),false);
+ globalThis.__navUser=owner;globalThis.__navReads=0;
+ const app=await m.Page({route});
+ assert.deepEqual(app.props.initialRoute,route);
+ assert.equal(globalThis.__navReads,0);
+});
 test('sin sesión no se lee nómina; login vuelve a la URL y Usuarios exige propietario',async()=>{
  globalThis.__navUser=null;globalThis.__navReads=0;
  const html=renderToStaticMarkup(await m.Page({route:m.payrollRoute('/agenda')}));assert.match(html,/href="\/acceso\?returnTo=%2Fagenda"/);assert.equal(globalThis.__navReads,0);
