@@ -5,38 +5,70 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Asistencia · JAC</title>
     <link rel="stylesheet" href="team.css" />
+    <link rel="stylesheet" href="team-admin.css" />
+    <script defer src="team-overview.js"></script>
+    <script defer src="team-profile-photo.js"></script>
     <script defer src="team.js"></script>
   </head>
   <body>
     <p id="accessError" role="alert" hidden></p>
     <main id="admin" hidden>
       <header class="admin-head">
-        <div class="brand">
-          <b>JAC<span>›</span></b> Asistencia
-        </div>
+        <div class="admin-brand" aria-label="JAC Music">JAC<small>MUSIC</small></div>
+        <span class="admin-path">Gestión <span aria-hidden="true">/</span> Asistencia</span>
         <a id="settings" href="/configuracion">Configuración general</a>
       </header>
       <div class="content">
-        <h1>Asistencia del equipo</h1>
+        <div class="admin-title"><div><h1>Asistencia del equipo</h1><p id="adminDate"></p></div>
+          <div class="admin-clock"><strong id="adminClock"></strong><small>Hora de Colombia</small></div>
+        </div>
         <nav aria-label="Asistencia">
-          <button data-tab="history" aria-pressed="true">Marcaciones</button
-          ><button data-tab="people">Personal</button><button data-tab="devices">Kioscos</button>
+          <button data-tab="overview" aria-pressed="true">Resumen</button>
+          <button data-tab="history" aria-pressed="false">Marcaciones</button>
+          <button data-tab="people" aria-pressed="false">Personal</button>
+          <button data-tab="devices" aria-pressed="false">Kioscos</button>
         </nav>
         <p id="notice" role="status"></p>
-        <section id="history">
+        <div class="directory" id="directory">
+          <section id="overview" class="roster-card" aria-label="Estado del equipo"><p class="panel-empty">Cargando el equipo…</p></section>
+          <section id="people" class="roster-card" hidden>
+            <div class="directory-heading"><h2>Personal</h2><span id="peopleCount"></span></div>
+            <div id="peopleList"></div>
+            <details class="roster-form"><summary>Agregar empleado</summary>
+              <form id="add"><label>Código interno<input name="code" required maxlength="32" /></label>
+                <label>Nombre del empleado<input name="name" required maxlength="80" /></label>
+                <div class="new-photo-field"><span>Foto de perfil (opcional)</span>
+                  <div><img id="newProfilePreview" alt="Foto de perfil elegida" hidden />
+                    <button type="button" id="chooseNewPhoto">Elegir foto</button>
+                    <button type="button" class="text-control" id="removeNewPhoto" hidden>Quitar selección</button>
+                  </div>
+                </div>
+                <button class="primary">Guardar empleado</button>
+              </form>
+            </details>
+          </section>
+          <article class="profile-card" id="personSheet" aria-label="Ficha de empleado">
+            <button class="back-team text-control" type="button" id="backTeam">‹ Volver al equipo</button>
+            <div id="profileContent"></div>
+            <details id="profileActions" hidden><summary>Gestionar empleado</summary><div class="item-actions" id="personActions"></div></details>
+          </article>
+        </div>
+        <section id="history" hidden>
+          <h2>Registro de marcaciones</h2>
           <div class="tools">
             <label>Empleado<select id="filter"></select></label
             ><label>Fecha en Colombia<input type="date" id="day" /></label
             ><button id="refresh">Actualizar</button>
           </div>
           <div class="scroll">
-            <table>
+            <table class="marks-table" aria-label="Marcaciones por empleado">
               <thead>
                 <tr>
-                  <th>Empleado</th>
-                  <th>Movimiento</th>
-                  <th>Fecha y hora</th>
-                  <th>Origen</th>
+                  <th scope="col">Hora</th>
+                  <th scope="col">Empleado</th>
+                  <th scope="col">Movimiento</th>
+                  <th scope="col">Origen</th>
+                  <th scope="col">Registro</th>
                 </tr>
               </thead>
               <tbody id="rows"></tbody>
@@ -58,15 +90,8 @@
             </form>
           </details>
         </section>
-        <section id="people" hidden>
-          <form id="add">
-            <label>Código interno<input name="code" required maxlength="32" /></label
-            ><label>Nombre del empleado<input name="name" required maxlength="80" /></label
-            ><button class="primary">Agregar empleado</button>
-          </form>
-          <div id="peopleList"></div>
-        </section>
         <section id="devices" hidden>
+          <h2>Kioscos de asistencia</h2>
           <form id="pair" hidden>
             <label
               >Nombre de este kiosco<input
@@ -188,6 +213,20 @@
         <p id="delivery" role="status"></p>
       </div>
     </main>
+    <dialog id="profilePhotoEditor" aria-labelledby="profilePhotoTitle">
+      <h2 id="profilePhotoTitle">Foto de perfil</h2><p id="profilePhotoPerson"></p>
+      <div class="photo-options"><button type="button" id="takeProfilePhoto">Tomar foto</button>
+        <button type="button" id="uploadProfilePhoto">Subir archivo</button>
+        <input type="file" id="profileFile" accept="image/*" hidden />
+        <input type="file" id="cameraFile" accept="image/*" capture="user" hidden />
+      </div>
+      <video id="profileCamera" autoplay playsinline muted hidden></video>
+      <img id="chosenPhoto" alt="Vista previa de la foto de perfil" hidden />
+      <button type="button" id="captureProfilePhoto" hidden>Capturar foto</button>
+      <p role="status" id="profilePhotoStatus"></p>
+      <div class="choices"><button type="button" id="cancelProfilePhoto">Cancelar</button>
+        <button type="button" id="useProfilePhoto" class="primary" disabled>Usar foto</button></div>
+    </dialog>
     <dialog id="photoDialog" aria-labelledby="photoTitle">
       <h2 id="photoTitle">Foto de la marcación</h2>
       <p id="photoRecord"></p>

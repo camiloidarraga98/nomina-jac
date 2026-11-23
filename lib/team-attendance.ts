@@ -21,6 +21,7 @@ const moment = z
   .transform((v) => new Date(v).toISOString());
 const movement = z.enum(['entry', 'exit']);
 const maxPhotoBytes = 96 * 1024;
+const encodedPortrait = z.string().min(8).max(4 * Math.ceil(maxPhotoBytes / 3));
 const devicePunch = z
   .object({
     id: uuid,
@@ -28,12 +29,13 @@ const devicePunch = z
     enrollment: uuid,
     movement,
     occurredAt: moment,
-    photo: z.string().min(8).max(4 * Math.ceil(maxPhotoBytes / 3)).optional(),
+    photo: encodedPortrait.optional(),
     signature: z.string().regex(/^[A-Za-z0-9+/]{86}==$/)
   })
   .strict();
 const actions = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('person'), id: uuid, code: z.string().trim().min(1).max(32), name }).strict(),
+  z.object({ action: z.literal('person'), id: uuid, code: z.string().trim().min(1).max(32), name, portrait: encodedPortrait.optional() }).strict(),
+  z.object({ action: z.literal('setProfilePhoto'), employee: uuid, version: z.number().int().nonnegative(), portrait: encodedPortrait }).strict(),
   z.object({ action: z.literal('archive'), employee: uuid, revision: z.number().int().positive() }).strict(),
   z.object({ action: z.literal('removePerson'), employee: uuid, revision: z.number().int().positive() }).strict(),
   z
@@ -106,12 +108,84 @@ async function bodyOf(request: Request, maxBytes = 4096) {
 }
 
 const effectiveTime = 'COALESCE(v.occurred_at,r.occurred_at)';
-const history = `SELECT r.id,r.employee,p.name AS employeeName,COALESCE(p.removed_code,p.code) AS code,COALESCE(v.movement,r.movement) AS movement,${effectiveTime} AS occurredAt, r.movement AS originalMovement, r.occurred_at AS originalTime, COALESCE(v.revision,0) AS revision,
+const effectiveMovement = 'COALESCE(v.movement,r.movement)';
+const latestReview = 'LEFT JOIN jac_attendance_reviews v ON v.record=r.id AND v.revision=(SELECT max(revision) FROM jac_attendance_reviews WHERE record=r.id)';
+const history = `SELECT r.id,r.employee,p.name AS employeeName,COALESCE(p.removed_code,p.code) AS code,${effectiveMovement} AS movement,${effectiveTime} AS occurredAt, r.movement AS originalMovement, r.occurred_at AS originalTime, COALESCE(v.revision,0) AS revision,
  r.received_at AS receivedAt,d.name AS deviceName,u.name AS supervisor,r.reason,r.possible_duplicate AS possibleDuplicate,r.photo_jpeg IS NOT NULL AS hasPhoto
  FROM jac_attendance_records r JOIN jac_attendance_people p ON p.id=r.employee
  LEFT JOIN jac_attendance_devices d ON d.id=r.device LEFT JOIN payroll_users u ON u.id=r.supervisor
- LEFT JOIN jac_attendance_reviews v ON v.record=r.id AND v.revision=(SELECT max(revision) FROM jac_attendance_reviews WHERE record=r.id)`;
+ ${latestReview}`;
+
+async function attendanceOverview(db: D1Database, hash: string) {
+  const asOf = new Date().toISOString();
+  const day = new Date(Date.parse(asOf) - 5 * 3600000).toISOString().slice(0, 10);
+  const midnight = new Date(day + 'T00:00:00-05:00');
+  const since = new Date(+midnight - 6 * 86400000).toISOString();
+  const timeline = 'PARTITION BY employee ORDER BY at,received,id';
+  // Collapse consecutive equal movements before pairing. A second entry cannot
+  // restart an open shift, and a second exit cannot add worked hours.
+  const shifts = `WITH marks AS (
+    SELECT r.employee,r.id,r.received_at AS received,${effectiveTime} AS at,${effectiveMovement} AS movement
+    FROM jac_attendance_records r JOIN jac_attendance_people p ON p.id=r.employee ${latestReview}
+    WHERE p.removed_code IS NULL AND ${effectiveTime}<=? AND EXISTS(${adminQuery})
+  ), ordered AS (
+    SELECT *,lag(movement) OVER (${timeline}) AS previous FROM marks
+  ), transitions AS (
+    SELECT *,lead(at) OVER (${timeline}) AS nextAt FROM ordered WHERE movement IS NOT previous
+  ), recent AS (
+    SELECT employee,id,at AS entryAt,nextAt AS exitAt,
+      round((julianday(nextAt)-julianday(at))*86400000) AS elapsed
+    FROM transitions WHERE movement='entry' AND (nextAt IS NULL OR nextAt>=?3)
+  ), measured AS (
+    SELECT employee,entryAt,exitAt,row_number() OVER (PARTITION BY employee ORDER BY entryAt DESC,id DESC) AS position,
+      count(exitAt) OVER team AS closedCount,coalesce(sum(elapsed) OVER team,0) AS totalMs,
+      count(CASE WHEN exitAt>=?4 THEN 1 END) OVER team AS closedToday,
+      sum(CASE WHEN exitAt>=?4 THEN round((julianday(exitAt)-julianday(max(entryAt,?4)))*86400000) ELSE 0 END) OVER team AS todayMs
+    FROM recent WINDOW team AS (PARTITION BY employee)
+  ) SELECT * FROM measured WHERE position<=12 ORDER BY employee,position`;
+  const [staff, devices, spans] = await db.batch<Row>([
+    db.prepare(`SELECT p.id,p.code,p.name,p.active,p.face_revision AS revision,
+      (SELECT max(${effectiveTime}) FROM jac_attendance_records r ${latestReview}
+       WHERE r.employee=p.id AND ${effectiveTime}<=?1) AS lastAt,
+      p.photo_version AS photoVersion
+      FROM jac_attendance_people p WHERE p.removed_code IS NULL AND EXISTS(${adminQuery})
+      ORDER BY p.active DESC,p.name COLLATE NOCASE,p.code`).bind(asOf, hash),
+    db.prepare(`SELECT d.id,d.name,d.active,max(m.at) AS lastAt,
+      count(CASE WHEN m.at>=?1 THEN 1 END) AS todayCount
+      FROM jac_attendance_devices d LEFT JOIN (
+        SELECT r.device,${effectiveTime} AS at FROM jac_attendance_records r ${latestReview}
+        WHERE r.device IS NOT NULL AND ${effectiveTime}<=?2
+      ) m ON m.device=d.id
+      WHERE EXISTS(${adminQuery}) GROUP BY d.id ORDER BY d.active DESC,d.name COLLATE NOCASE`)
+      .bind(midnight.toISOString(), asOf, hash),
+    db.prepare(shifts).bind(asOf, hash, since, midnight.toISOString())
+  ]);
+  type Shift = { entryAt: string; exitAt: string | null };
+  const byEmployee = new Map<string, { shifts: Shift[]; closedCount: number; totalMs: number; closedToday: number; todayMs: number }>();
+  for (const row of spans.results) {
+    const employee = String(row.employee);
+    let info = byEmployee.get(employee);
+    if (!info) {
+      info = { shifts: [], closedCount: Number(row.closedCount), totalMs: Number(row.totalMs),
+        closedToday: Number(row.closedToday), todayMs: Number(row.todayMs) };
+      byEmployee.set(employee, info);
+    }
+    info.shifts.push({ entryAt: String(row.entryAt), exitAt: row.exitAt as string | null });
+  }
+  return json({ asOf, day, people: staff.results.map(p => ({ ...p,
+    ...(byEmployee.get(String(p.id)) ?? { shifts: [], closedCount: 0, totalMs: 0, closedToday: 0, todayMs: 0 }) })),
+    devices: devices.results });
+}
 async function adminFeed(db: D1Database, hash: string, params: URLSearchParams) {
+  if (params.get('view') === 'overview') return attendanceOverview(db, hash);
+  if (params.has('profilePhoto')) {
+    const employee = uuid.safeParse(params.get('profilePhoto')), version = Number(params.get('version'));
+    if (!employee.success || !Number.isSafeInteger(version) || version < 1) return error('Foto de perfil no válida.', 400);
+    const row = await db.prepare('SELECT profile_photo AS jpeg FROM jac_attendance_people WHERE id=? AND photo_version=? AND profile_photo IS NOT NULL AND removed_code IS NULL AND EXISTS(' + adminQuery + ')')
+      .bind(employee.data, version, hash).first<{ jpeg: number[] | ArrayBuffer }>();
+    if (!row) return error('Esta foto de perfil ya no está disponible.', 404);
+    return json({ jpeg: Buffer.from(new Uint8Array(row.jpeg)).toString('base64') });
+  }
   if (params.has('photo')) {
     const record = uuid.safeParse(params.get('photo'));
     if (!record.success) return error('Registro no válido.', 400);
@@ -195,15 +269,32 @@ const duplicate =
 async function adminWrite(db: D1Database, hash: string, input: z.infer<typeof actions>, request: Request) {
   let stmt: D1PreparedStatement;
   switch (input.action) {
-    case 'person':
-      stmt = db
-        .prepare(
-          'INSERT INTO jac_attendance_people(id,code,name,created_by) SELECT ?,?,?,a.id FROM (' +
-            adminQuery +
-            ') a WHERE 1 ON CONFLICT DO NOTHING'
-        )
-        .bind(input.id, input.code, input.name, hash);
-      break;
+    case 'person': {
+      const photo = input.portrait ? checkedPortrait(input.portrait) : null;
+      if (input.portrait && !photo) return error('La foto de perfil no es válida.', 400);
+      const jpeg = photo ? Uint8Array.from(photo).buffer : null;
+      const [, receipt] = await db.batch([
+        db.prepare(`INSERT INTO jac_attendance_people(id,code,name,profile_photo,photo_version,created_by)
+          SELECT ?,?,?,?,?,a.id FROM (${adminQuery}) a WHERE 1 ON CONFLICT DO NOTHING`)
+          .bind(input.id, input.code, input.name, jpeg, photo ? 1 : 0, hash),
+        db.prepare(`SELECT id FROM jac_attendance_people WHERE id=? AND code=? AND name=? AND removed_code IS NULL
+          AND profile_photo IS ? AND created_by=(${adminQuery})`).bind(input.id, input.code, input.name, jpeg, hash)
+      ]);
+      return receipt.results.length ? json({ ok: true }) : conflict();
+    }
+    case 'setProfilePhoto': {
+      const photo = checkedPortrait(input.portrait);
+      if (!photo) return error('La foto de perfil no es válida.', 400);
+      const jpeg = Uint8Array.from(photo).buffer;
+      const [, receipt] = await db.batch([
+        db.prepare(`UPDATE jac_attendance_people SET profile_photo=?,photo_version=photo_version+1
+          WHERE id=? AND photo_version=? AND removed_code IS NULL AND EXISTS(${adminQuery})`)
+          .bind(jpeg, input.employee, input.version, hash),
+        db.prepare(`SELECT id FROM jac_attendance_people WHERE id=? AND photo_version=? AND profile_photo IS ?
+          AND removed_code IS NULL AND EXISTS(${adminQuery})`).bind(input.employee, input.version+1, jpeg, hash)
+      ]);
+      return receipt.results.length ? json({ ok: true }) : conflict();
+    }
     case 'archive':
     case 'resetFace':
       stmt = db
@@ -230,7 +321,7 @@ async function adminWrite(db: D1Database, hash: string, input: z.infer<typeof ac
         // Keep the original code for history and free the unique roster code. UUIDs are 36
         // characters; a user-supplied employee code has at most 32.
         db.prepare(`UPDATE jac_attendance_people SET removed_code=code,code=id,active=0,
-          face_revision=face_revision+1 WHERE ${target}`).bind(...keys),
+          face_revision=face_revision+1,profile_photo=NULL,photo_version=0 WHERE ${target}`).bind(...keys),
         db.prepare(`SELECT CASE WHEN p.id IS NULL THEN 'deleted' WHEN p.removed_code IS NOT NULL THEN 'history' END AS outcome
           FROM (${adminQuery}) a LEFT JOIN jac_attendance_people p ON p.id=?`).bind(hash, input.employee)
       ]);
@@ -385,7 +476,7 @@ function enrollmentKey(encoded: string) {
     'verify'
   ]);
 }
-// The native camera produces a cropped JPEG with a longest side of at most 360 px.
+// Portraits use bounded, normalized JPEGs from the kiosk or the profile editor.
 function checkedPortrait(encoded: string): Buffer | null {
   const bytes = Buffer.from(encoded, 'base64');
   if (bytes.length < 12 || bytes.length > maxPhotoBytes || bytes.toString('base64') !== encoded ||
@@ -501,7 +592,10 @@ export async function teamAttendance(request: Request, env: Env, notify: (notice
     '/asistencia-equipo',
     '/asistencia-equipo/',
     '/asistencia-equipo/team.js',
-    '/asistencia-equipo/team.css'
+    '/asistencia-equipo/team.css',
+    '/asistencia-equipo/team-overview.js',
+    '/asistencia-equipo/team-admin.css',
+    '/asistencia-equipo/team-profile-photo.js'
   ].includes(path);
   if (!panel && !path.startsWith(prefix)) return null;
   if (!(panel ? ['GET', 'HEAD'] : ['GET', 'POST']).includes(request.method))
@@ -547,14 +641,14 @@ export async function teamAttendance(request: Request, env: Env, notify: (notice
       for (const [key, value] of Object.entries(privateHeaders)) headers.set(key, value);
       headers.set(
         'Content-Security-Policy',
-        "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+        "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src blob:; media-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
       );
       return new Response(asset.body, { status: asset.status, headers });
     }
     if (request.method === 'GET') return await adminFeed(env.DB, hash, url.searchParams);
     if (!bearer && request.headers.get('origin') !== url.origin)
       return error('Solicitud de origen no válido.', 403);
-    return await adminWrite(env.DB, hash, actions.parse(await bodyOf(request)), request);
+    return await adminWrite(env.DB, hash, actions.parse(await bodyOf(request, 4 * Math.ceil(maxPhotoBytes / 3) + 4096)), request);
   } catch (cause) {
     if (
       cause instanceof z.ZodError ||

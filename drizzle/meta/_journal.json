@@ -309,6 +309,13 @@
       "when": 1795217925331,
       "tag": "0046_kiosk_attendance_notice",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "6",
+      "when": 1795445699398,
+      "tag": "0047_attendance_profile_photo",
+      "breakpoints": true
     }
   ]
 }

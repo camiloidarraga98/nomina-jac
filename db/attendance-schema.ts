@@ -10,6 +10,8 @@ export const attendancePeople = sqliteTable('jac_attendance_people', {
   name: text('name').notNull(),
   active: integer('active').notNull().default(1),
   faceRevision: integer('face_revision').notNull().default(1),
+  profilePhoto: blob('profile_photo', { mode: 'buffer' }),
+  photoVersion: integer('photo_version').notNull().default(0),
   createdBy: text('created_by').notNull(),
 });
 

@@ -65,6 +65,7 @@ struct TeamAttendanceView: UIViewRepresentable {
         config.userContentController.addScriptMessageHandler(context.coordinator,contentWorld:.page,name:"teamAttendance")
         let web=WKWebView(frame:.zero,configuration:config)
         web.navigationDelegate=context.coordinator
+        web.uiDelegate=context.coordinator
         if let file=Coordinator.file {web.loadFileURL(file,allowingReadAccessTo:file.deletingLastPathComponent())}
         return web
     }
@@ -79,7 +80,7 @@ struct TeamAttendanceView: UIViewRepresentable {
         web.stopLoading();web.configuration.userContentController.removeScriptMessageHandler(forName:"teamAttendance",contentWorld:.page)
     }
 
-    @MainActor final class Coordinator:NSObject,WKNavigationDelegate,WKScriptMessageHandlerWithReply {
+    @MainActor final class Coordinator:NSObject,WKNavigationDelegate,WKUIDelegate,WKScriptMessageHandlerWithReply {
         let store:PayrollStore
         let accounts:JACAccountSessions
         let administrator:String?
