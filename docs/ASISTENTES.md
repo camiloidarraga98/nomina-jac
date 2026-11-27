@@ -1,15 +1,21 @@
 # Conectar un chatbot a JAC App
 
-Entra con tu cuenta administradora a [Conexiones para asistentes](https://jhonalexcastano.com/integraciones/asistentes). Crea una conexión por chatbot, elige sus áreas de lectura o **Todas las áreas actuales** y selecciona la vigencia. Desde esa página puedes revocar cada conexión por separado.
+## Conectar usando solo la URL
 
-## Un cliente MCP
+1. En tu chatbot, agrega un **servidor MCP remoto**. Pega `https://jhonalexcastano.com/mcp`. Si te pregunta por el transporte, elige **Streamable HTTP**, y para la autenticación elige **OAuth**.
+2. Pulsa **Conectar**. Se abrirá JAC. Inicia sesión con tu cuenta administradora si te lo pide.
+3. Comprueba el dominio al que regresará la autorización, elige las áreas de lectura y la vigencia, y pulsa **Autorizar**. Volverás al chatbot y podrás consultar los datos autorizados.
 
-Usa la URL `https://jhonalexcastano.com/mcp` y el transporte **Streamable HTTP**.
+Este recorrido funciona en clientes que admiten el registro automático de OAuth. Cada administrador puede revisar o revocar sus conexiones desde [Conexiones para asistentes](https://jhonalexcastano.com/integraciones/asistentes). La revocación también impide renovar el acceso.
+
+## Si el chatbot pide credenciales manuales
+
+En JAC, abre **Conexiones para asistentes → Configuración manual para API u OAuth**. Crea una conexión para ese chatbot y selecciona sus áreas y vigencia.
 
 - **Clave API.** Si el cliente admite autenticación Bearer, selecciona **Clave API** en JAC. Copia el valor que aparece al crear la conexión al campo privado del cliente. Si pide encabezados, el nombre es `Authorization` y el valor es `Bearer ` seguido de la clave.
 - **OAuth.** Copia la URL de retorno del cliente. En JAC selecciona **OAuth con PKCE**, registra esa URL exacta e introduce el ID emitido en la configuración OAuth del cliente. Usa un cliente público, con autenticación `none` y PKCE `S256`. Al conectar, inicia sesión en JAC y confirma las áreas. Cada nueva autorización sustituye los tokens anteriores de esa conexión.
 
-El servidor publica el documento de recurso protegido en `/.well-known/oauth-protected-resource/mcp` y el de autorización en `/.well-known/oauth-authorization-server`. El cliente se registra desde JAC. El token de acceso de OAuth dura hasta una hora. El cliente puede renovarlo dentro de la vigencia de la conexión y debe conservar el nuevo token de renovación.
+El servidor publica el documento de recurso protegido en `/.well-known/oauth-protected-resource/mcp` y el de autorización en `/.well-known/oauth-authorization-server`. Este último anuncia el endpoint de registro dinámico (RFC 7591). El intercambio del código usa PKCE S256 tanto en clientes públicos como confidenciales. El token de acceso dura hasta una hora. Los clientes registrados con renovación pueden rotar su token dentro del plazo aprobado. Una nueva autorización de la misma conexión sustituye los tokens anteriores.
 
 Si el chatbot hace las solicitudes directamente desde el navegador, registra su origen HTTPS en **Acceso directo desde un navegador**. Para OAuth se propone el origen de la URL de retorno. Cada conexión admite 120 consultas por minuto.
 

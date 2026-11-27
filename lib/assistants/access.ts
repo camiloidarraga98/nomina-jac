@@ -7,14 +7,18 @@ export const base = '/api/asistentes/v1';
 export const canonical = 'https://jhonalexcastano.com';
 export const authorizePath = '/integraciones/asistentes/autorizar';
 export const tokenPath = '/api/asistentes/oauth/token';
+export const registerPath = '/api/asistentes/oauth/registrar';
 export const tokenPrefix = 'jac_ext_';
 export const newAccessToken = () => tokenPrefix + randomToken();
 export const now = () => Math.floor(Date.now()/1000);
 export const fields = (value:string) => value.split(' ').filter(Boolean);
-export const adminUser = `u.active=1 AND u.password_hash<>'' AND ${sectionSql('u','crm')}`;
-export const adminSession = `SELECT u.id,u.version FROM payroll_sessions s JOIN payroll_users u
-  ON u.id=s.user_id AND u.version=s.user_version WHERE s.id=? AND ${adminUser}
+const enabledUser = "u.active=1 AND u.password_hash<>''";
+const managerRole = sectionSql('u','crm');
+const adminUser = `${enabledUser} AND ${managerRole}`;
+const activeSession = `FROM payroll_sessions s JOIN payroll_users u
+  ON u.id=s.user_id AND u.version=s.user_version WHERE s.id=? AND ${enabledUser}
   AND (s.persistent=1 OR s.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now'))`;
+export const adminSession = `SELECT u.id,u.version ${activeSession} AND ${managerRole}`;
 export const liveConnections = `FROM jac_assistant_connections g JOIN payroll_users u ON u.id=g.user_id AND u.version=g.user_version
   WHERE g.revoked_at IS NULL AND g.expires_at>unixepoch() AND ${adminUser}`;
 const liveAccess = `${liveConnections} AND g.token_hash=? AND g.token_until>unixepoch()`;
@@ -23,6 +27,17 @@ export const scopedOwner = `SELECT g.user_id ${liveAccess}
 
 export class AccessError extends Error {
   constructor(public status:number, message:string) { super(message); }
+}
+export function callbackUrl(raw: string) {
+  let url: URL;
+  try { url = new URL(raw); }
+  catch { throw new AccessError(400, 'Copia la URL de retorno exacta que muestra el chatbot.'); }
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if (raw.length > 1500 || !/^https?:\/\/[^/]/i.test(raw) || /[\s\\#]/.test(raw) || url.username || url.password ||
+      !(url.protocol === 'https:' || (local && url.protocol === 'http:'))) {
+    throw new AccessError(400, 'La URL de retorno debe usar HTTPS o una dirección de loopback local.');
+  }
+  return raw;
 }
 export const selectScopes = (value:string[], allowed:readonly string[]=scopes):Scope[] => {
   if(!value.length || value.some(k=>!allowed.includes(k))) throw new AccessError(400,'Selecciona permisos válidos para esta conexión.');
@@ -55,9 +70,10 @@ export async function manager(db:D1Database,request:Request) {
   const cookie=sessionToken(request.headers.get('Cookie') ?? '',new URL(request.url).protocol==='https:');
   if(!cookie) return null;
   const hash=tokenHash(cookie);
-  const row=await db.prepare(adminSession).bind(hash).first<{id:string;version:number}>();
-  if(!row) throw new AccessError(403,'Abre JAC con una cuenta administradora activa para gestionar conexiones.');
-  return {...row,hash};
+  const row=await db.prepare(`SELECT u.id,u.version,${managerRole} AS admin ${activeSession}`).bind(hash).first<{id:string;version:number;admin:number}>();
+  if(!row) return null;
+  if(!row.admin) throw new AccessError(403,'Abre JAC con una cuenta administradora activa para gestionar conexiones.');
+  return {id:row.id,version:row.version,hash};
 }
 export async function smallBody(request:Request,max=16384) {
   if(Number(request.headers.get('Content-Length'))>max) throw new AccessError(413,'La solicitud es demasiado grande.');

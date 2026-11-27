@@ -1,5 +1,5 @@
 import { randomToken, tokenHash } from '../payroll-auth-crypto';
-import { AccessError, adminSession, base, checkOrigin, commonHeaders, fields, formBody, manager, newAccessToken,
+import { AccessError, adminSession, base, callbackUrl, checkOrigin, commonHeaders, fields, formBody, manager, newAccessToken,
   now, originFor, portal, selectScopes, single } from './access';
 import { scopeLabels, scopes, type Scope } from './catalog';
 
@@ -13,7 +13,7 @@ export function page(title:string,body:string,status=200,formOrigin='') {
     label{display:block;margin:.6rem 0}.field{display:block;width:100%;border:1px solid #adbfcb;border-radius:.4rem;padding:.6rem;color:inherit;background:#fff;font:inherit}
     fieldset{border:1px solid #d6e1e8;border-radius:.5rem;margin:1rem 0}legend{padding:0 .35rem}.checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:0 1rem}
     button{background:#076da3;color:white;border:0;border-radius:.4rem;padding:.6rem 1rem;font:inherit;cursor:pointer}.secondary{background:white;color:#8b3030;border:1px solid #d9bdbd}
-    code{overflow-wrap:anywhere}.credential{background:#eef6fa;padding:1rem;display:block;user-select:all}small{color:#496677}
+    code{overflow-wrap:anywhere}.credential{background:#eef6fa;padding:1rem;display:block;user-select:all}small{color:#496677}summary{cursor:pointer;color:#056a9f}details[open]>summary{margin-bottom:.8rem}
     </style><header><a href="/">JAC MUSIC &nbsp; / &nbsp; Gestión</a></header><main><h1>${escapeHtml(title)}</h1>${body}</main></html>`;
   // HTML forms need their same-origin Origin header on POST (including in Safari and Chromium).
   return new Response(html,{status,headers:{...commonHeaders,'Referrer-Policy':'same-origin','Content-Type':'text/html; charset=utf-8','X-Frame-Options':'DENY',
@@ -29,14 +29,20 @@ function dashboard(origin:string,grants:Connection[],version:number) {
   const list=grants.map(g=>{
     const active=!g.revoked_at && g.expires_at>now() && g.user_version===version;
     const status=g.revoked_at?'Revocada':g.user_version!==version?'Permisos de cuenta actualizados':g.expires_at<=now()?'Vencida':'Activa';
-    return `<article><h2>${escapeHtml(g.name)}</h2><p>${status} · ${g.kind==='oauth'?'OAuth con PKCE':'Clave API'} · Vence el ${date(g.expires_at)}</p>
-      <p>${escapeHtml(names(g.scopes))}</p>${g.kind==='oauth'?`<p>ID de cliente <code>${escapeHtml(g.id)}</code><br>Retorno <code>${escapeHtml(g.redirect_uri)}</code></p>`:''}
+    const method=g.kind==='automatic'?'MCP automático':g.kind==='oauth'?'OAuth con PKCE':'Clave API';
+    return `<article><h2>${escapeHtml(g.name)}</h2><p>${status} · ${method} · Vence el ${date(g.expires_at)}</p>
+      <p>${escapeHtml(names(g.scopes))}</p>${g.kind==='automatic' && g.redirect_uri?`<p>Destino autorizado · <strong>${escapeHtml(new URL(g.redirect_uri).host)}</strong></p>`:''}
+      ${g.kind==='oauth'?`<p>ID de cliente <code>${escapeHtml(g.id)}</code><br>Retorno <code>${escapeHtml(g.redirect_uri)}</code></p>`:''}
       ${active?`<form method="post"><input type="hidden" name="action" value="revoke"><input type="hidden" name="id" value="${escapeHtml(g.id)}"><button class="secondary">Revocar acceso</button></form>`:''}</article>`;
   }).join('');
   const checkboxes=scopes.map(k=>`<label><input type="checkbox" name="scope" value="${k}"> ${scopeLabels[k]}</label>`).join('');
-  return page('Conexiones para asistentes',`<p>Autoriza qué puede consultar cada chatbot con tu cuenta de JAC.</p>
-    <section><h2>Datos de conexión</h2><p>Servidor MCP &nbsp;<code>${origin}/mcp</code><br>Para las plataformas que importan una API, copia el enlace al <a href="${base}/openapi.json">esquema OpenAPI</a>.</p></section>
-    <section><h2>Nueva conexión</h2><form method="post"><input type="hidden" name="action" value="create">
+  return page('Conexiones para asistentes',`
+    <section><h2>Conectar un chatbot</h2><p>Copia esta dirección en la opción de agregar un servidor MCP de tu chatbot.</p>
+    <code class="credential">${origin}/mcp</code><p>Elige OAuth y pulsa Conectar. JAC te mostrará el destino y te pedirá elegir las áreas que el chatbot podrá consultar.</p></section>
+    <h2>Mis conexiones</h2>${list||'<p>Aún no has autorizado ningún chatbot.</p>'}
+    <section><details><summary>Configuración manual para API u OAuth</summary>
+    <p>Si el chatbot pide una clave, un ID de cliente o un <a href="${base}/openapi.json">esquema OpenAPI</a>, crea aquí su conexión.</p>
+    <form method="post"><input type="hidden" name="action" value="create">
     <label>Nombre del chatbot o integración<input class="field" name="name" required maxlength="80" placeholder="Ej. Asistente de contabilidad"></label>
     <label>Autenticación<select name="kind" class="field"><option value="key">Clave API (Bearer)</option><option value="oauth">OAuth con PKCE</option></select></label>
     <label>URL de retorno para OAuth<input class="field" type="url" name="redirect" placeholder="Copia la URL exacta que indica el chatbot"></label>
@@ -44,15 +50,7 @@ function dashboard(origin:string,grants:Connection[],version:number) {
     <fieldset><legend>Acceso de lectura</legend><label><input type="radio" name="access" value="selected" checked> Solo las áreas que marque</label>
     <div class="checks">${checkboxes}</div><label><input type="radio" name="access" value="all"> Todas las áreas actuales</label></fieldset>
     <label>Vigencia<select class="field" name="days"><option value="30">30 días</option><option value="7">7 días</option><option value="90">90 días</option></select></label>
-    <button>Crear conexión</button></form></section><h2>Mis conexiones</h2>${list||'<p>Aún no has autorizado ningún chatbot.</p>'}`);
-}
-export function callbackUrl(raw:string) {
-  let url:URL;
-  try{url=new URL(raw);}catch{throw new AccessError(400,'Copia la URL de retorno exacta que muestra el chatbot.');}
-  const local=['localhost','127.0.0.1','[::1]'].includes(url.hostname);
-  if(raw.length>1500||/[\s\\#]/.test(raw)||url.username||url.password||!(url.protocol==='https:'||(local&&url.protocol==='http:')))
-    throw new AccessError(400,'La URL de retorno debe usar HTTPS o una dirección de loopback local.');
-  return raw;
+    <button>Crear conexión</button></form></details></section>`);
 }
 export async function management(request:Request,db:D1Database,url:URL) {
   if(!['GET','POST'].includes(request.method)) return new Response(null,{status:405,headers:{...commonHeaders,Allow:'GET, POST'}});

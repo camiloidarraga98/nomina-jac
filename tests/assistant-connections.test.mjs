@@ -76,6 +76,92 @@ test('the published JAC entry point serves independent REST, MCP and OAuth clien
     await f.db.prepare('UPDATE jac_assistant_connections SET usage_minute=unixepoch()/60,usage_count=120 WHERE token_hash=?').bind(hash(other)).run();
     assert.equal((await rest(other,'/abonos')).status,429);
   });
+  await t.test('automatic registration, individual consent, renewal and revocation using just the MCP URL',async()=>{
+    const metadataPath='/.well-known/oauth-authorization-server';
+    const meta=await (await request(metadataPath)).json();
+    const registrar=new URL(meta.registration_endpoint).pathname;
+    assert.equal(meta.registration_endpoint,f.origin+'/api/asistentes/oauth/registrar');
+    assert.deepEqual(meta.code_challenge_methods_supported,['S256']);
+    for(const path of [registrar,tokenUrl,metadataPath,'/.well-known/oauth-protected-resource/mcp']){
+      const preflight=await request(path,{method:'OPTIONS',headers:{Origin:'https://chat.example.invalid','Access-Control-Request-Headers':'MCP-Protocol-Version'}});
+      assert.equal(preflight.status,204);assert.match(preflight.headers.get('Access-Control-Allow-Headers'),/MCP-Protocol-Version/i);
+    }
+    const redirect='https://chat.example.invalid/return',client={client_name:'Chat de prueba',redirect_uris:[redirect],
+      grant_types:['authorization_code','refresh_token'],response_types:['code'],token_endpoint_auth_method:'none',scope:'abonos shows offline_access'};
+    const register=metadata=>request(registrar,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(metadata)});
+    const count=()=>f.db.prepare("SELECT count(*) AS n FROM jac_assistant_connections WHERE kind='automatic'").first('n');
+    for(const change of [{redirect_uris:[]},{redirect_uris:['http://chat.example.invalid/return']},{redirect_uris:[redirect+'#x']},
+      {token_endpoint_auth_method:'password'},{grant_types:['client_credentials']},{scope:'unknown'}]){
+      assert.equal((await register({...client,...change})).status,400);
+    }
+    const registration=await register(client);assert.equal(registration.status,201);
+    const {client_id:id,client_secret:secret}=await registration.json();assert.ok(id);assert.equal(secret,undefined);
+    const other=(await (await register(client)).json()).client_id;
+    assert.notEqual(id,other);assert.equal(await count(),0);
+    assert.equal((await rest(id,'/abonos')).status,401);
+    const verifier=random(),challenge=createHash('sha256').update(verifier).digest('base64url');
+    const params={client_id:id,redirect_uri:redirect,response_type:'code',state:'prueba',code_challenge:challenge,code_challenge_method:'S256',resource:f.origin+'/mcp'};
+    const auth=(extra={})=>consent+'?'+new URLSearchParams({...params,...extra});
+    assert.equal((await request(auth({redirect_uri:'https://otro.example.invalid/return'}))).status,400);
+    const login=await request(auth());assert.equal(login.status,303);
+    assert.equal(new URL(login.headers.get('Location'),f.origin).searchParams.get('returnTo'),auth());
+    assert.equal((await request(auth(),{headers:{cookie:staff}})).status,403);
+    const prompt=await (await request(auth(),{headers:{cookie:owner}})).text();
+    assert.match(prompt,/chat\.example\.invalid/);assert.match(prompt,/Conciliación bancaria/);assert.doesNotMatch(prompt,/Nómina y cierres/);
+    const deny=await submit(auth(),{decision:'deny'},owner);
+    assert.equal(new URL(deny.headers.get('Location')).searchParams.get('error'),'access_denied');
+    assert.equal((await submit(auth(),{decision:'allow'},owner)).status,400);
+    assert.equal((await submit(auth(),{decision:'allow',scope:'nomina'},owner)).status,400);
+    assert.equal(await count(),0);
+    const allow=async(path,area,actor=owner)=>{
+      const r=await submit(path,{decision:'allow',scope:area,days:'7'},actor);assert.equal(r.status,303);
+      const callback=new URL(r.headers.get('Location'));assert.equal(callback.searchParams.get('state'),'prueba');
+      const code=callback.searchParams.get('code');assert.ok(code);return code;
+    };
+    const redeem=(code,extra={})=>submit(tokenUrl,{grant_type:'authorization_code',client_id:id,redirect_uri:redirect,code_verifier:verifier,code,...extra});
+    const code=await allow(auth(),'abonos');
+    for(const change of [{client_id:other},{redirect_uri:redirect+'/extra'},{code_verifier:random()}])assert.equal((await redeem(code,change)).status,400);
+    const issued=await redeem(code);assert.equal(issued.status,200);
+    const first=await issued.json();assert.equal(first.scope,'abonos');assert.ok(first.refresh_token);assert.equal((await redeem(code)).status,400);
+    assert.equal((await rest(first.access_token,'/abonos')).status,200);assert.equal((await rest(first.access_token,'/shows')).status,403);
+    const renew=(token,extra={})=>submit(tokenUrl,{grant_type:'refresh_token',client_id:id,refresh_token:token,...extra});
+    assert.equal((await renew(first.refresh_token,{client_id:other})).status,400);
+    assert.equal((await renew(first.refresh_token,{scope:'nomina'})).status,400);
+    const rotated=await (await renew(first.refresh_token)).json();assert.ok(rotated.access_token);
+    assert.equal((await renew(first.refresh_token)).status,400);
+    const unused=await allow(auth(),'abonos');
+    const replacement=await allow(auth(),'shows');
+    assert.equal((await redeem(unused)).status,400);assert.equal((await rest(rotated.access_token,'/abonos')).status,401);
+    const mine=await (await redeem(replacement)).json();assert.equal(mine.scope,'shows');
+    const theirs=await (await redeem(await allow(auth(),'abonos',second))).json();
+    assert.equal(await count(),2);
+    const grantId=await f.db.prepare("SELECT id FROM jac_assistant_connections WHERE user_id='a' AND kind='automatic'").first('id');
+    await submit(portal,{action:'revoke',id:grantId},second);assert.equal((await rest(mine.access_token,'/shows')).status,200);
+    await submit(portal,{action:'revoke',id:grantId},owner);assert.equal((await rest(mine.access_token,'/shows')).status,401);
+    assert.equal((await renew(mine.refresh_token)).status,400);assert.equal((await rest(theirs.access_token,'/abonos')).status,200);
+    for(const method of ['client_secret_basic','client_secret_post']){
+      const metadata={...client,grant_types:['authorization_code'],scope:'shows'};
+      if(method==='client_secret_basic')delete metadata.token_endpoint_auth_method;
+      else metadata.token_endpoint_auth_method=method;
+      const credentials=await (await register(metadata)).json();assert.ok(credentials.client_secret);
+      const code=await allow(auth({client_id:credentials.client_id}),'shows');
+      const issue=secret=>{
+        const form={grant_type:'authorization_code',code,code_verifier:verifier,redirect_uri:redirect},headers={};
+        if(method==='client_secret_basic')headers.Authorization='Basic '+Buffer.from(credentials.client_id+':'+secret).toString('base64');
+        else Object.assign(form,{client_id:credentials.client_id,client_secret:secret});
+        return request(tokenUrl,{method:'POST',headers,body:new URLSearchParams(form)});
+      };
+      assert.equal((await issue('incorrect')).status,401);
+      const result=await issue(credentials.client_secret);assert.equal(result.status,200);
+      const tokens=await result.json();assert.equal(tokens.scope,'shows'); assert.equal(tokens.refresh_token,undefined);
+    }
+    const loopback='http://127.0.0.1/callback';
+    const native=await (await register({...client,redirect_uris:[loopback]})).json();
+    const localAuth=uri=>request(auth({client_id:native.client_id,redirect_uri:uri}),{headers:{cookie:owner}});
+    assert.equal((await localAuth('http://127.0.0.1:51632/callback')).status,200);
+    assert.equal((await localAuth('http://127.0.0.1:51632/otro')).status,400);
+    assert.equal((await localAuth('http://localhost:51632/callback')).status,400);
+  });
   await t.test('all selected modules project bounded records and preserve private recipients',async()=>{
     const token=await grant({access:'all'});
     for(const [id,uid] of [['mine','a'],['private','c']]){
@@ -99,7 +185,7 @@ test('the published JAC entry point serves independent REST, MCP and OAuth clien
     const show=(await (await rest(token,'/shows')).json()).datos[0];
     assert.equal(show.venta_cop,10000);assert.equal(show.abonado_cop,4000);assert.equal(show.saldo_cop,6000);
     await f.db.prepare('UPDATE payroll_users SET version=version+1 WHERE id=?').bind('c').run();
-    assert.equal((await request(portal,{headers:{cookie:second}})).status,403);
+    assert.equal((await request(portal,{headers:{cookie:second}})).status,303);
   });
   await t.test('public OAuth client consents, exchanges once, refreshes and narrows its scopes',async()=>{
     const redirect='https://chat.example.invalid/callback';
@@ -109,7 +195,7 @@ test('the published JAC entry point serves independent REST, MCP and OAuth clien
       response_type:'code',code_challenge:challenge,code_challenge_method:'S256',resource:f.origin+'/mcp'});
     const url=consent+'?'+params;
     assert.equal((await request(url)).status,303);
-    assert.equal((await request(url,{headers:{cookie:second}})).status,403);
+    assert.equal((await request(url,{headers:{cookie:second}})).status,303);
     assert.equal((await request(url,{headers:{cookie:owner}})).status,200);
     const deny=await submit(url,{decision:'deny'},owner);assert.equal(new URL(deny.headers.get('Location')).searchParams.get('error'),'access_denied');
     const invalid=new URLSearchParams(params);invalid.set('redirect_uri','https://other.example.invalid/callback');

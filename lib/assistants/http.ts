@@ -1,6 +1,7 @@
-import { AccessError, authenticate, authorizePath, base, commonHeaders, json, originFor, portal, smallBody, tokenPath, type Access } from './access';
+import { AccessError, authenticate, authorizePath, base, commonHeaders, json, originFor, portal, registerPath, smallBody, tokenPath, type Access } from './access';
 import { resources } from './catalog';
 import { exchange, authorize, metadata } from './oauth';
+import { register, signingReady, oauthCors } from './registration';
 import { back, escapeHtml, management, page } from './portal';
 import { consult, inputSchema, restInput } from './queries';
 
@@ -10,6 +11,10 @@ const authorizationMetadata='/.well-known/oauth-authorization-server';
 const resourceFor=(name:string)=>Object.hasOwn(resources,name)?resources[name]:undefined;
 const record=(v:unknown):v is Record<string,unknown>=>typeof v==='object' && v!==null && !Array.isArray(v);
 const allowed=(allow:string)=>new Response(null,{status:405,headers:{...commonHeaders,Allow:allow}});
+function publicPreflight(method:string) {
+  return new Response(null,{status:204,headers:{...commonHeaders,...oauthCors,'Access-Control-Allow-Methods':method+', OPTIONS',
+    'Access-Control-Allow-Headers':'Content-Type, Authorization, Accept, MCP-Protocol-Version'}});
+}
 function browserOrigin(request:Request) {
   const origin=request.headers.get('Origin');
   if(origin===null)return '';
@@ -84,21 +89,27 @@ async function mcp(request:Request,db:D1Database,access:Access) {
   }
 }
 export function assistantPath(path:string) {
-  return path==='/mcp'||path===portal||path===authorizePath||path===tokenPath||path===base||path.startsWith(base+'/')||
+  return path==='/mcp'||path===portal||path===authorizePath||path===tokenPath||path===registerPath||path===base||path.startsWith(base+'/')||
     path===authorizationMetadata||path===resourceMetadata||path===resourceMetadata+'/mcp';
 }
-export async function assistantHttp(request:Request,env:{DB:D1Database}):Promise<Response|null> {
+export async function assistantHttp(request:Request,env:{DB:D1Database;PAYROLL_AUTH_KEY?:string}):Promise<Response|null> {
   const url=new URL(request.url),path=url.pathname;
   if(!assistantPath(path))return null;
   const origin=originFor(url),ui=path===portal||path===authorizePath;
   let browser='';
   try{
-    if(path===resourceMetadata||path===resourceMetadata+'/mcp'||path===authorizationMetadata)
-      return request.method==='GET'?metadata(origin,path===authorizationMetadata):allowed('GET');
+    if(path===resourceMetadata||path===resourceMetadata+'/mcp'||path===authorizationMetadata){
+      if(request.method==='OPTIONS')return publicPreflight('GET');
+      return request.method==='GET'?metadata(origin,path===authorizationMetadata,signingReady(env.PAYROLL_AUTH_KEY)):allowed('GET, OPTIONS');
+    }
     if(path===base+'/openapi.json')return request.method==='GET'?openapi(origin):allowed('GET');
     if(path===portal)return await management(request,env.DB,url);
-    if(path===authorizePath)return await authorize(request,env.DB,url);
-    if(path===tokenPath)return await exchange(request,env.DB,url);
+    if(path===authorizePath)return await authorize(request,env.DB,url,env.PAYROLL_AUTH_KEY);
+    if(path===registerPath||path===tokenPath){
+      if(request.method==='OPTIONS')return publicPreflight('POST');
+      if(request.method!=='POST')return allowed('POST, OPTIONS');
+      return path===registerPath ? await register(request,env.PAYROLL_AUTH_KEY) : await exchange(request,env.DB,url,env.PAYROLL_AUTH_KEY);
+    }
     browser=browserOrigin(request);
     if(browser && request.method==='OPTIONS')return cors(new Response(null,{status:204,headers:{...commonHeaders,
       'Access-Control-Allow-Methods':path==='/mcp'?'POST, GET, OPTIONS':'GET, OPTIONS',
@@ -113,8 +124,11 @@ export async function assistantHttp(request:Request,env:{DB:D1Database}):Promise
   }catch(e){
     const status=e instanceof AccessError?e.status:503;
     const message=e instanceof AccessError?e.message:'JAC no pudo completar la solicitud. Vuelve a intentarlo.';
-    if(ui)return page('Conexiones de JAC',`<p>${escapeHtml(message)}</p>${back}`,status);
-    if(path===tokenPath)return json({error:'invalid_request',error_description:message},status);
+    if(ui){
+      const login=status===403?`<p><a href="/acceso?returnTo=${encodeURIComponent(path+url.search)}">Entrar con otra cuenta de JAC</a></p>`:'';
+      return page('Conexiones de JAC',`<p>${escapeHtml(message)}</p>${login}${back}`,status);
+    }
+    if(path===tokenPath||path===registerPath)return json({error:'invalid_request',error_description:message},status,oauthCors);
     const headers:Record<string,string>={};
     if(status===401)headers['WWW-Authenticate']=`Bearer realm="JAC", resource_metadata="${origin}${resourceMetadata}/mcp"`;
     if(status===429)headers['Retry-After']='60';
