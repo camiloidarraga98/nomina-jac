@@ -1,3 +1,4 @@
+import {crmHistoryHttp,crmHistoryPath} from '../lib/crm-history';
 import {teamAttendance} from '../lib/team-attendance';
 import {assistantHttp} from '../lib/assistants/http';
 import {siigoHttp,probeSiigo} from '../lib/siigo/http';
@@ -33,6 +34,7 @@ export default {
     // or expose the CRM. Readiness is a runtime secret set after migration QA;
     // it is deliberately absent from the build configuration and GitHub.
     if(env.JAC_READY!=='1')return new Response('JAC está preparando este entorno. El sitio habitual sigue disponible.',{status:503,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store','Retry-After':'3600','X-Robots-Tag':'noindex, nofollow'}});
+    if(url.pathname===crmHistoryPath)return crmHistoryHttp(request,env.DB);
     const assistant=await assistantHttp(request,env); if(assistant)return assistant;
     const siigo=await siigoHttp(request,env); if(siigo)return siigo;
     const team=await teamAttendance(request,env,id=>ctx.waitUntil(dispatchPush(id).catch(()=>{}))); if(team)return team;
