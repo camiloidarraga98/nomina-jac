@@ -43,7 +43,8 @@ test('the published JAC entry point serves independent REST, MCP and OAuth clien
     const response=await request('/mcp');assert.equal(response.status,401);assert.match(response.headers.get('WWW-Authenticate'),/oauth-protected-resource\/mcp/);
     assert.equal((await request(portal)).status,303);
     assert.equal((await request(portal,{headers:{cookie:staff}})).status,403);
-    assert.equal((await request(portal,{headers:{cookie:owner}})).status,200);
+    const management=await request(portal,{headers:{cookie:owner}});
+    assert.equal(management.status,200);assert.equal(management.headers.get('Referrer-Policy'),'same-origin');
     assert.equal((await request(portal,{method:'POST',headers:{cookie:owner},body:new URLSearchParams({action:'create'})})).status,403);
     assert.equal((await request(base+'/abonos',{headers:{cookie:owner}})).status,401);
   });

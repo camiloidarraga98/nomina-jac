@@ -15,7 +15,8 @@ export function page(title:string,body:string,status=200,formOrigin='') {
     button{background:#076da3;color:white;border:0;border-radius:.4rem;padding:.6rem 1rem;font:inherit;cursor:pointer}.secondary{background:white;color:#8b3030;border:1px solid #d9bdbd}
     code{overflow-wrap:anywhere}.credential{background:#eef6fa;padding:1rem;display:block;user-select:all}small{color:#496677}
     </style><header><a href="/">JAC MUSIC &nbsp; / &nbsp; Gestión</a></header><main><h1>${escapeHtml(title)}</h1>${body}</main></html>`;
-  return new Response(html,{status,headers:{...commonHeaders,'Content-Type':'text/html; charset=utf-8','X-Frame-Options':'DENY',
+  // HTML forms need their same-origin Origin header on POST (including in Safari and Chromium).
+  return new Response(html,{status,headers:{...commonHeaders,'Referrer-Policy':'same-origin','Content-Type':'text/html; charset=utf-8','X-Frame-Options':'DENY',
     'Content-Security-Policy':`default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'${formOrigin?' '+formOrigin:''}`}});
 }
 export const back=`<p><a href="${portal}">Volver a mis conexiones</a></p>`;
