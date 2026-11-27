@@ -1,4 +1,6 @@
 import {env} from 'cloudflare:workers';
+import {mailKey} from './mail-key';
+export {mailKey} from './mail-key';
 import {database} from '@/db/raw';
 import {readPayrollPeriod} from './payroll-store';
 import {payrollPdf} from './payroll-export';
@@ -6,7 +8,6 @@ import {GMAIL_SENDER,GMAIL_CALLBACK,GMAIL_SCOPES,encryptMail,decryptMail,base64U
 import type {Period} from './payroll';
 type Credentials={clientId:string;clientSecret:string;refreshToken?:string};
 type Config={credentials:string;connected_email:string;enabled:number;error:string};
-export function mailKey(){if(!env.PAYROLL_MAIL_KEY)throw new Error('La conexión de correo todavía no está preparada.');return env.PAYROLL_MAIL_KEY;}
 async function config(){return database().prepare('SELECT credentials,connected_email,enabled,error FROM payroll_gmail WHERE id = ?').bind('jac').first<Config>();}
 export async function mailConnection(){const c=await config();return {sender:GMAIL_SENDER,configured:!!c&&!!env.PAYROLL_MAIL_KEY,connected:!!c?.enabled&&c.connected_email===GMAIL_SENDER,error:c?.error||'',callback:GMAIL_CALLBACK};}
 export async function saveMailCredentials(clientId:string,clientSecret:string){const encrypted=await encryptMail({clientId,clientSecret},mailKey());await database().prepare('INSERT INTO payroll_gmail (id,credentials,connected_email,enabled,error,updated_at) VALUES (?,?,?,0,?,?) ON CONFLICT(id) DO UPDATE SET credentials=excluded.credentials,connected_email=excluded.connected_email,enabled=0,error=excluded.error,updated_at=excluded.updated_at').bind('jac',encrypted,'','',new Date().toISOString()).run();}

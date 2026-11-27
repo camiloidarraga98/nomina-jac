@@ -4,6 +4,8 @@ Aplicación privada de pagos de shows y nómina administrativa activa en https:/
 
 ## Desarrollo
 
+Para conectar otros chatbots por MCP o API, consulta la [guía de conexiones para asistentes](docs/ASISTENTES.md).
+
 Node.js 24 LTS recomendado. Consulta la incidencia de instalación limpia del lockfile en `docs/PROJECT_CONTEXT.md`; la validación actual usa las dependencias preparadas del entorno.
 
 ```sh

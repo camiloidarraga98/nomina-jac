@@ -316,6 +316,13 @@
       "when": 1795445699398,
       "tag": "0047_attendance_profile_photo",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "6",
+      "when": 1795802702241,
+      "tag": "0048_assistant_connections",
+      "breakpoints": true
     }
   ]
 }
