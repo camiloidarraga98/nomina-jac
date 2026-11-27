@@ -16,6 +16,7 @@ export async function startAttendancePilot({
   enabled = true,
   simulator = false,
   notificationTransport,
+  siigoFixture = false,
   onPreparation = () => {}
 } = {}) {
   const root = resolve(simulator ? 'scripts' : 'dist/server');
@@ -60,6 +61,7 @@ export async function startAttendancePilot({
       JAC_READY: '1',
       JAC_HOSTING: 'cloudflare',
       PAYROLL_AUTH_KEY: pepper,
+      ...(siigoFixture ? {SIIGO_USERNAME:'fixture@example.invalid',SIIGO_ACCESS_KEY:'synthetic-siigo-key'} : {}),
       ...(notificationTransport ? {PAYROLL_MAIL_KEY: randomBytes(32).toString('base64url')} : {}),
       ...(enabled ? {
         JAC_ATTENDANCE_PILOT: 'isolated-local'

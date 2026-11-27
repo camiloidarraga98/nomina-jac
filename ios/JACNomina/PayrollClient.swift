@@ -340,6 +340,17 @@ final class PayrollClient: ObservableObject {
         #endif
     }
     func hasSession() throws -> Bool { try checkedToken() != nil }
+    #if os(iOS)
+    func siigoSessionCookie(for administrator: String) throws -> HTTPCookie {
+        guard !isAttendancePilot, baseURL.scheme == "https", let token = try checkedToken(),
+              permissionUser?.id == administrator, permissionUser?.hasSection(.crm) == true,
+              token.range(of: "^[A-Za-z0-9_-]{43}$", options: .regularExpression) != nil,
+              let cookie = HTTPCookie.cookies(withResponseHeaderFields: [
+                "Set-Cookie": "\(cookieName)=\(token); Path=/; Secure; HttpOnly; SameSite=Lax"
+              ], for: baseURL).first else { throw APIError.unauthorized }
+        return cookie
+    }
+    #endif
     private func clearDecodedResponses() { decodedResponses.removeAll(keepingCapacity: true); decodedOrder.removeAll(keepingCapacity: true); decodedMissing.removeAll(keepingCapacity: true); decodedResourceKeys.removeAll(keepingCapacity: true); canonicalNoticeKeys.removeAll(keepingCapacity: true); decodedBytes = 0 }
     // Revalidated at startup, foreground and before/after asynchronous work.
     // Display accessors use these snapshots, never Keychain from a SwiftUI body.

@@ -4,6 +4,7 @@ import PDFKit
 import UniformTypeIdentifiers
 #if os(iOS)
 import UIKit
+import WebKit
 #else
 import AppKit
 #endif
@@ -414,6 +415,9 @@ struct CRMShowView:View {
     @State private var deletion:JSONValue?
     @State private var deleteTitle=""
     @State private var confirmDelete=false
+    #if os(iOS)
+    @State private var siigoOpen=false
+    #endif
     var body:some View {
         VStack(spacing:0) {
             Picker("Sección del show",selection:$tab) { Text("Cuenta").tag("account");Text("Rentabilidad").tag("profit");Text("Preparación").tag("tasks") }
@@ -427,11 +431,28 @@ struct CRMShowView:View {
             .modifier(CRMShowNavigationTitle(title: detail["show"]["title"].text.isEmpty ? "Show" : detail["show"]["title"].text, embedded: embedded)).jacRefreshCommand { Task { await load() } }
             .task(id: isWorkspaceActive) { guard isWorkspaceActive else { return }; if detail.isNull { tab=initialTab };await load();while !Task.isCancelled {do{try await Task.sleep(for:.seconds(30));if isWorkspaceActive {await load()}}catch{break}} }
             .sheet(item:$editor,onDismiss:{ Task { await load() } }) { CRMEditor(request:$0).environmentObject(crm) }
+            #if os(iOS)
+            .sheet(isPresented:$siigoOpen) {
+                if let user=store.overview?.user, user.hasSection(.crm), !crm.denied, !store.isOffline {
+                    NavigationStack { SiigoShowDocuments(client:store.client,administrator:user.id,show:id)
+                        .id(user.id + id).navigationTitle("Documentos Siigo").navigationBarTitleDisplayMode(.inline)
+                        .toolbar { ToolbarItem(placement:.cancellationAction) { Button("Cerrar") { siigoOpen=false } } } }
+                } else { ContentUnavailableView("Acceso a Siigo no disponible", systemImage:"lock") }
+            }
+            #endif
             .onChange(of:crm.denied) {_,denied in if denied {editor=nil;detail = .null;planData = .null;planDraft = .null;confirmDelete=false}}
             .confirmationDialog(deleteTitle,isPresented:$confirmDelete,titleVisibility:.visible) { Button("Eliminar evento",role:.destructive) { Task { await remove() } };Button("Cancelar",role:.cancel) {} } message:{ Text("Se quitará de Calendar, CRM y Agenda. Abonos y comprobantes se conservan como historial.") }
     }
     private var account:some View { Group {
         Section("Cuenta del show") { LabeledContent("Fecha",value:detail["show"]["showDate"].text);CRMMetric("Venta",detail["show"]["sale"]);CRMMetric("Abonos",detail["show"]["paid"]);CRMMetric("Saldo",detail["show"]["balance"])
+            #if os(iOS)
+            Button { siigoOpen=true } label: { Label("Facturas y recibos de Siigo",systemImage:"doc.text") }
+                .disabled(store.isOffline || detail.isNull).accessibilityIdentifier("crm.siigo")
+            #else
+            if let target=URL(string:"/crm/siigo",relativeTo:store.client.baseURL)?.appending(queryItems:[URLQueryItem(name:"show",value:id)]) {
+                Link("Facturas y recibos de Siigo",destination:target.absoluteURL)
+            }
+            #endif
             if !detail["show"]["entrepreneur"].text.isEmpty { Text(detail["show"]["entrepreneur"].text) }
             if !detail["show"]["note"].text.isEmpty { Text(detail["show"]["note"].text).font(.footnote) }
             if writable { Button("Editar precio y empresario") { editor=CRMEditorRequest(kind:.price,record:detail["show"],feed:.object(["contacts":contacts.elements.isEmpty ? crm.feed["contacts"]:contacts])) }.accessibilityIdentifier("crm.price")
@@ -458,6 +479,76 @@ private struct CRMShowNavigationTitle: ViewModifier {
         else { content.navigationTitle(title).jacInlineTitle() }
     }
 }
+#if os(iOS)
+private struct SiigoShowDocuments: UIViewRepresentable {
+    let client: PayrollClient
+    let administrator: String
+    let show: String
+
+    func makeCoordinator() -> Coordinator { Coordinator(client:client, administrator:administrator) }
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.defaultWebpagePreferences.allowsContentJavaScript = false
+        let web = WKWebView(frame:.zero, configuration:config)
+        let coordinator = context.coordinator
+        web.navigationDelegate = coordinator
+        Task { @MainActor [weak web] in
+            guard let web else { return }
+            do {
+                let cookie = try client.siigoSessionCookie(for:administrator)
+                coordinator.session = cookie
+                await config.websiteDataStore.httpCookieStore.setCookie(cookie)
+                guard coordinator.isCurrent else { throw APIError.unauthorized }
+                let url = client.baseURL.appendingPathComponent("crm/siigo").appending(queryItems:[URLQueryItem(name:"show",value:show)])
+                web.load(URLRequest(url:url, cachePolicy:.reloadIgnoringLocalCacheData))
+            } catch { coordinator.showError(web) }
+        }
+        return web
+    }
+    func updateUIView(_ web: WKWebView, context: Context) {}
+    static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
+        coordinator.active=false
+        web.stopLoading()
+        web.navigationDelegate=nil
+        if let cookie=coordinator.session { web.configuration.websiteDataStore.httpCookieStore.delete(cookie, completionHandler:nil) }
+        coordinator.session=nil
+    }
+    @MainActor final class Coordinator: NSObject, WKNavigationDelegate {
+        let client:PayrollClient
+        let administrator:String
+        var session:HTTPCookie?
+        var active=true
+        init(client:PayrollClient,administrator:String) { self.client=client; self.administrator=administrator }
+        var isCurrent:Bool {
+            guard active,let session,let cookie=try? client.siigoSessionCookie(for:administrator) else { return false }
+            return session.value == cookie.value
+        }
+        func showError(_ web: WKWebView) {
+            guard active else { return }
+            let message=UILabel()
+            message.text="No se pudo abrir Siigo. Comprueba la conexión y vuelve a abrir la ficha con tu cuenta de JAC."
+            message.numberOfLines=0;message.textAlignment = .center;message.textColor = .secondaryLabel
+            message.backgroundColor = .systemBackground;message.translatesAutoresizingMaskIntoConstraints=false
+            web.addSubview(message)
+            NSLayoutConstraint.activate([message.leadingAnchor.constraint(equalTo:web.leadingAnchor,constant:24),message.trailingAnchor.constraint(equalTo:web.trailingAnchor,constant:-24),message.centerYAnchor.constraint(equalTo:web.centerYAnchor)])
+        }
+        func webView(_ web:WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler:@escaping (WKNavigationActionPolicy)->Void) {
+            guard isCurrent, action.targetFrame?.isMainFrame == true, let url=action.request.url,
+                  url.scheme == "https",url.host == client.baseURL.host,url.port == client.baseURL.port,
+                  url.path == "/crm/siigo" else {
+                if action.request.url?.path == "/acceso" || !isCurrent { showError(web) }
+                decisionHandler(.cancel);return
+            }
+            decisionHandler(.allow)
+        }
+        func webView(_ web: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            if (error as NSError).code != NSURLErrorCancelled { showError(web) }
+        }
+    }
+}
+#endif
+
 struct CRMMetric:View {
     let title:String;let value:JSONValue
     init(_ title:String,_ value:JSONValue){self.title=title;self.value=value}

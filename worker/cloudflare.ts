@@ -1,5 +1,6 @@
 import {teamAttendance} from '../lib/team-attendance';
 import {assistantHttp} from '../lib/assistants/http';
+import {siigoHttp,probeSiigo} from '../lib/siigo/http';
 import {dispatchPush} from '../lib/notifications';
 import {runMaintenance} from '../lib/maintenance';
 import {handleBirthdayApi,processBirthdayJobs} from '../lib/fans-birthday';
@@ -19,7 +20,7 @@ export default {
     // stays below Workers' six pending outgoing connections per invocation;
     // the database enforces ten active leases across both cron triggers.
     if(controller.cron==='0-59 * * * *')await processBirthdayJobs();
-    else await runMaintenance();
+    else await Promise.all([runMaintenance(),probeSiigo(env).catch(()=>{})]);
   },
   async fetch(request:Request,env:DeploymentEnv,ctx:Parameters<typeof application.fetch>[2]){
     const url=new URL(request.url);
@@ -33,6 +34,7 @@ export default {
     // it is deliberately absent from the build configuration and GitHub.
     if(env.JAC_READY!=='1')return new Response('JAC está preparando este entorno. El sitio habitual sigue disponible.',{status:503,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store','Retry-After':'3600','X-Robots-Tag':'noindex, nofollow'}});
     const assistant=await assistantHttp(request,env); if(assistant)return assistant;
+    const siigo=await siigoHttp(request,env); if(siigo)return siigo;
     const team=await teamAttendance(request,env,id=>ctx.waitUntil(dispatchPush(id).catch(()=>{}))); if(team)return team;
     const attendance=await attendanceBoundary(request,env);if(attendance)return attendance;
     // Public fan experience has its own anonymous cookie, bot checks and bounded

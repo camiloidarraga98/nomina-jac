@@ -1,5 +1,15 @@
 # CRM: shows, abonos y comprobantes
 
+## Facturas y recibos de Siigo
+
+En **CRM → Shows y abonos**, abre el evento y selecciona **Facturas y recibos de Siigo**. También puedes buscar el evento desde [Documentos Siigo de JAC](https://jhonalexcastano.com/crm/siigo).
+
+1. Elige **Buscar factura en Siigo**. Busca por número de documento, NIT o intervalo de fechas. Comprueba el tercero, el valor y el saldo antes de pulsar **Vincular factura**.
+2. JAC busca los recibos que Siigo aplicó a esa factura. Si un recibo paga varias facturas, cada opción muestra el valor aplicado a la factura correspondiente. Confirma cada relación. Para revisar más resultados, pulsa **Continuar búsqueda en Siigo**.
+3. Para un anticipo, usa **Buscar recibo de caja** y vincúlalo directamente al evento. Para cruzar un recibo con el extracto, abre **Vincular a un abono existente**, revisa la referencia bancaria y pulsa **Confirmar cruce**.
+
+La ficha guarda una copia de los importes consultados y la fecha de consulta. **Actualizar** vuelve a leer el documento en Siigo. La vinculación queda en JAC y conserva las cifras del abono conciliado.
+
 ## Empresario automático · entrega del 21 de octubre de 2026
 
 Fuente `c45b04a`: creación y edición del show resuelven la ficha en el servidor compartido por web y apps. Ver **Ficha del empresario** para las reglas de coincidencia y concurrencia. No cambian esquema, recursos, permisos ni contratos de API.

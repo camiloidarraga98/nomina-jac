@@ -75,7 +75,7 @@ export async function manager(db:D1Database,request:Request) {
   if(!row.admin) throw new AccessError(403,'Abre JAC con una cuenta administradora activa para gestionar conexiones.');
   return {id:row.id,version:row.version,hash};
 }
-export async function smallBody(request:Request,max=16384) {
+export async function smallBody(request:Pick<Request,'headers'|'body'>,max=16384) {
   if(Number(request.headers.get('Content-Length'))>max) throw new AccessError(413,'La solicitud es demasiado grande.');
   const stream=request.body?.getReader();
   if(!stream) return '';
