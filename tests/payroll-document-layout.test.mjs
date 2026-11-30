@@ -74,9 +74,9 @@ test('preliquidación de varias páginas: nombres completos, columnas sin superp
   for (const page of pages) assert.match(page.text, /PRELIQUIDACIÓN · PARA REVISIÓN/);
   for (const row of review.calculation.rows) assert.ok(pages.some(page => page.text.includes(row.name)), row.name);
   for (const page of pages.filter(page => page.text.includes('PERSONA DE EJEMPLO'))) assert.match(page.text, /DEVENGADO.*ADICIONES.*DESCUENTOS.*NETO/);
-  const camiloPage = pages.find(page => page.boxes.some(box => box.text === 'Camilo Idarraga'));
+  const camiloPage = pages.find(page => page.boxes.some(box => box.text === 'Comisión Camilo'));
   assert.ok(camiloPage); assert.match(camiloPage.text, /PERSONA.*DEVENGADO.*ADICIONES.*DESCUENTOS.*NETO/);
-  const name = camiloPage.boxes.find(box => box.text === 'Camilo Idarraga');
+  const name = camiloPage.boxes.find(box => box.text === 'Comisión Camilo');
   assert.equal(name.x, camiloPage.boxes.find(box => box.text === 'PERSONA').x);
   assert.ok(camiloPage.boxes.some(box => box.x > 480 && Math.abs(box.top-name.top) < 1), 'El neto de Camilo comparte la fila del nombre');
   assert.deepEqual(state, before);
@@ -85,11 +85,11 @@ test('preliquidación de varias páginas: nombres completos, columnas sin superp
   await writeFile(directory + '/print-fixture.json', JSON.stringify({period: {...period, status: 'cerrada', snapshot: {...review.calculation, closedAt: review.generatedAt, closedBy: 'revision@example.invalid'}}, employee: state.employees[0].id}));
   close(state, period);
   const finalBytes = await m.payrollPdf(period), finalPages = await inspectPdf(finalBytes);
-  const finalPage = finalPages.find(page => page.boxes.some(box => box.text === 'Camilo Idarraga'));
+  const finalPage = finalPages.find(page => page.boxes.some(box => box.text === 'Comisión Camilo'));
   assert.ok(finalPage); assert.match(finalPage.text, /PERSONA.*GRUPO.*NETO A PAGAR/);
-  const finalName = finalPage.boxes.find(box => box.text === 'Camilo Idarraga'), group = finalPage.boxes.find(box => box.text === 'Comisión del 5%');
+  const finalName = finalPage.boxes.find(box => box.text === 'Comisión Camilo');
   assert.equal(finalName.x, finalPage.boxes.find(box => box.text === 'PERSONA').x);
-  assert.ok(Math.abs(finalName.top-group.top)<1, 'Nombre y grupo de Camilo quedan en la misma fila');
+  assert.doesNotMatch(finalPage.text, /Comisión del 5%/);
   assert.ok(finalPage.boxes.some(box => box.x>440&&Math.abs(box.top-finalName.top)<1), 'Importe alineado en la fila de Camilo');
   await writeFile(directory + '/resumen-camilo-listado.pdf', finalBytes);
 });

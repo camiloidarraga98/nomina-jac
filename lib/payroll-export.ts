@@ -17,7 +17,7 @@ export function payrollXlsx(p:Period,review?:PayrollReview){const s=review?.calc
  const rows:Cell[][]=[[s.company+(review?' - PRELIQUIDACIÓN · PARA REVISIÓN':' - Resumen de nómina')],[p.start+' al '+p.end],[review?'Quincena abierta · Generada: '+review.generatedAt+' · Versión '+review.version:'Cierre: '+p.snapshot!.closedAt+' | '+p.snapshot!.closedBy],['Persona','Documento','Cargo','Grupo','Devengado','Adiciones y reintegros','Descuentos','Neto a pagar']];
  s.rows.forEach((r,i)=>rows.push([r.name,r.document,r.role,categoryNames[r.category],r.gross,r.reimbursements,r.deductions,{formula:`E${i+5}+F${i+5}-G${i+5}`,value:r.net}]));
  const last=rows.length,general=payrollGeneral(s),sum=(column:string,value:number)=>({formula:last<5?'0':`SUM(${column}5:${column}${last})`,value});
- rows.push(['Camilo Idarraga','','','Comisión del 5%',general.camilo??'Pendiente de revisión',0,0,general.camilo??'Pendiente de revisión']);
+ rows.push(['Comisión Camilo','','','',general.camilo??'Pendiente de revisión',0,0,general.camilo??'Pendiente de revisión']);
  const commissionRow=rows.length;
  rows.push(['TOTAL EQUIPO','','','',sum('E',s.gross),sum('F',s.reimbursements),sum('G',s.deductions),sum('H',s.total)]);
  const teamRow=rows.length;

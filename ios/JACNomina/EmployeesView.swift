@@ -61,6 +61,10 @@ struct EmployeeDetailView: View {
         List {
             if store.hasOperationStatus { OperationStatusSection() }
             EmployeeConditionsSection(record: record)
+            if employeeID == Employee.camiloID {
+                let rate = record["commissionRate"] == .null ? Employee.defaultCamiloCommissionRate : record["commissionRate"].number
+                LabeledContent("Porcentaje de comisión", value: PayrollFormat.number(rate * 100) + " %")
+            }
             if record["salary"].number > 0 && !record["deleted"].flag {
                 Section("Dependientes") { BenefitProfileLink(employee:employeeID, period:nil) }
             }

@@ -1854,12 +1854,12 @@ final class LaunchTests: XCTestCase {
         let app=fixture(["--uitest-commission"])
         tap(app,"period.fixture-period")
         XCTAssertTrue(app.staticTexts["Total general de nómina"].waitForExistence(timeout:10))
-        XCTAssertTrue(app.staticTexts["Camilo · comisión del 5%"].exists)
+        XCTAssertTrue(app.staticTexts["Comisión Camilo"].exists)
         XCTAssertTrue(app.staticTexts["period.net"].label.contains("400.000"),"El resumen debe mostrar el total general recibido del servidor")
         // iPhone opens the activity overview; the existing calculation remains
         // in Pagos and must still be reviewed explicitly before adding a show.
         tap(app,"Pagos")
-        XCTAssertTrue(app.staticTexts["Comisión de Camilo · 5%"].waitForExistence(timeout:10))
+        XCTAssertTrue(app.staticTexts["Comisión de Camilo"].waitForExistence(timeout:10))
         tap(app,"Actividad");tap(app,"activity.shows");tap(app,"activity.add")
         fill(app,"editor.name","Show promocional ficticio")
         tap(app,"Listo")

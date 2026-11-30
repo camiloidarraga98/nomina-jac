@@ -78,3 +78,50 @@ test('reabrir un promocional conserva tarifas completas, porcentaje y redondeo p
  m.updateShow(p,{...p.shows[0],name:'Nombre corregido'});assert.equal(m.calculate(state,p).gross,original.gross);assert.deepEqual(p.revisions,[frozen]);
  assert.equal(m.showHonorarium(p.shows[0],.01),.01);assert.equal(m.showHonorarium(p.shows[0],999.99),500);
 });
+
+test('la tarifa de la ficha actualiza las quincenas abiertas y reabiertas, conserva los cierres y admite cero', () => {
+  const {state,p} = fixture();
+  const camilo = {...state.employees[1], id:m.camiloEmployeeId, name:'Titular de prueba', category:'comision'};
+  state.employees.push(camilo);
+  p.shows = [show('primero',10000000)];
+  const second = m.newPeriod('2026-10-16','2026-10-31');
+  second.shows = [{...show('segundo',20000000,true),date:second.start}];
+  state.periods.push(second);
+  const evaluate = period => m.calculate(state,period).camiloCommission;
+  assert.deepEqual([evaluate(p).rate,evaluate(p).amount],[0.05,450000]);
+  camilo.commissionRate = 0.0725;
+  assert.deepEqual([evaluate(p).amount,evaluate(second).amount],[652500,1450000]);
+  p.snapshot = {...m.calculate(state,p),employees:structuredClone(state.employees),closedAt:'2026-10-15T23:00:00Z',closedBy:'owner@example.invalid'};
+  p.status='cerrada';
+  const original = structuredClone(p.snapshot);
+  camilo.commissionRate=0;
+  assert.equal(evaluate(second).amount,0);
+  assert.deepEqual(m.calculate(state,p),original);
+  m.reopenPeriod(p,'camilo@mac2you.co');
+  assert.deepEqual([evaluate(p).rate,evaluate(p).amount],[0,0]);
+  camilo.commissionRate=1;
+  assert.equal(evaluate(p).amount,9000000);
+  assert.deepEqual(p.revisions,[original]);
+});
+
+test('el formulario antiguo conserva el porcentaje y solo Personal puede cambiarlo en la ficha de Camilo', () => {
+  const {state} = fixture();
+  const camilo={...state.employees[1],id:m.camiloEmployeeId,commissionRate:0.0825};
+  state.employees.push(camilo);
+  const next=structuredClone(state), person=next.employees.at(-1);
+  delete person.commissionRate;
+  m.preserveCamiloCommissionRate(state,next);
+  assert.equal(person.commissionRate,0.0825);
+  const user={permissions:['payroll'],isOwner:false};
+  assert.equal(m.savePermissionIssue(state,next,user),null);
+  person.commissionRate=0;
+  m.preserveCamiloCommissionRate(state,next);
+  assert.equal(person.commissionRate,0);
+  assert.match(m.savePermissionIssue(state,next,user),/personal o tarifas/);
+  assert.equal(m.savePermissionIssue(state,next,{...user,permissions:['staff']}),null);
+  for(const rate of [0,0.0725,1]){person.commissionRate=rate;assert.ok(m.stateSchema.safeParse(next).success);}
+  for(const rate of [-0.01,1.01,Infinity]){person.commissionRate=rate;assert.ok(!m.stateSchema.safeParse(next).success);}
+  person.commissionRate=0.075;
+  next.employees[0].commissionRate=0.3;
+  assert.ok(!m.stateSchema.safeParse(next).success);
+});

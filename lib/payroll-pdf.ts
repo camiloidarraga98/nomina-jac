@@ -35,8 +35,8 @@ export async function payrollPdf(period: Period, employeeId?: string, allSlips =
       : [{text: row.name}, {text: categoryNames[row.category], muted: true}, {text: money(row.net), bold: true}]);
     const commission = general.camilo === null ? 'Pendiente de revisión' : money(general.camilo);
     paymentRows.push(review
-      ? [{text: 'Camilo Idarraga', detail: 'Comisión del 5%'}, {text: commission}, {text: money(0)}, {text: money(0)}, {text: commission, bold: true}]
-      : [{text: 'Camilo Idarraga'}, {text: 'Comisión del 5%', muted: true}, {text: commission, bold: true}]);
+      ? [{text: 'Comisión Camilo'}, {text: commission}, {text: money(0)}, {text: money(0)}, {text: commission, bold: true}]
+      : [{text: 'Comisión Camilo'}, {text: ''}, {text: commission, bold: true}]);
     pdf.table(columns, paymentRows, 'Detalle de pagos · Continuación');
     // Keep the reconciliation together. If needed it starts on a fresh page.
     pdf.ensure(182, 'Consolidado de nómina'); pdf.gap(18);

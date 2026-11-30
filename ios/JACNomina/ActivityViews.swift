@@ -79,7 +79,7 @@ struct ActivityView: View {
                 recordActions(record, detail: d)
             }
         }
-        if let commission = d.calculation.camiloCommission { CamiloCommissionSection(value: commission) }
+        if let commission = d.calculation.camiloCommission { CamiloCommissionSection(value: commission, openPeriod: !d.period.isClosed) }
     }
     @ViewBuilder private func movements(_ d: PeriodDetail) -> some View {
         if d.period.movements.isEmpty { Section { Text("Sin novedades registradas.").foregroundStyle(.secondary) } }

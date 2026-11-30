@@ -14,7 +14,11 @@ struct PayrollEditorView: View {
 
     init(session: PayrollEditorSession, onSaved: @escaping (String?) -> Void = { _ in }) {
         self.session = session; self.onSaved = onSaved
-        _record = State(initialValue: session.record)
+        var initialRecord = session.record
+        if session.kind == .employee && initialRecord["id"].text == Employee.camiloID && initialRecord["commissionRate"] == .null {
+            initialRecord["commissionRate"] = .number(Employee.defaultCamiloCommissionRate)
+        }
+        _record = State(initialValue: initialRecord)
         _month = State(initialValue: session.kind == .period ? PayrollDates.parse(session.record["start"].text) : Date())
     }
     var body: some View {
@@ -61,7 +65,13 @@ struct PayrollEditorView: View {
     @ViewBuilder private var fields: some View {
         switch session.kind {
         case .period: periodFields
-        case .employee, .periodEmployee: EmployeeFields(record: $record)
+        case .employee, .periodEmployee:
+            if session.kind == .employee && record["id"].text == Employee.camiloID {
+                Section("Comisión de Camilo") {
+                    RecordNumberField(title: "Porcentaje de comisión (%)", record: $record, key: "commissionRate", scale: 100)
+                }
+            }
+            EmployeeFields(record: $record)
         case .concept: conceptFields
         case .settings, .periodSettings: SettingsFields(record: $record)
         case .show: ShowFields(record: $record, session: session)
@@ -101,7 +111,9 @@ struct PayrollEditorView: View {
     }
     private var hasRequiredFields: Bool {
         switch session.kind {
-        case .employee, .periodEmployee: return record["name"].text.trimmingCharacters(in: .whitespacesAndNewlines).count >= 2
+        case .employee, .periodEmployee:
+            return record["name"].text.trimmingCharacters(in: .whitespacesAndNewlines).count >= 2 &&
+                (session.kind != .employee || record["id"].text != Employee.camiloID || (0...1).contains(record["commissionRate"].number))
         case .showExpense: return !record["showId"].text.isEmpty && !record["concept"].text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && record["amount"].number > 0
         case .concept, .show: return !record["name"].text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         case .movement: return !record["employeeId"].text.isEmpty && !record["concept"].text.isEmpty

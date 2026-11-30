@@ -84,6 +84,8 @@ struct PeriodDetail: Decodable {
 }
 
 struct Employee: Codable, Identifiable {
+    static let camiloID = "emp-32"
+    static let defaultCamiloCommissionRate = 0.05
     let id: String
     let name: String
     let document: String

@@ -6,7 +6,7 @@ import {mobileOverview,mobilePeriod} from '@/lib/payroll-mobile';
 import {POST as payrollPost} from '@/app/api/payroll/route';
 import {stateSchema} from '@/lib/payroll-schema';
 import {savePermissionIssue} from '@/lib/payroll-permissions';
-import {validateSave} from '@/lib/payroll-policy';
+import {preserveCamiloCommissionRate,validateSave} from '@/lib/payroll-policy';
 import {can,hasSection} from '@/lib/payroll-permissions';
 import {payrollReadAuthorized} from '@/lib/payroll-section-guard';
 import {applyMobileEdit,MobileEditError,type MobileEdit} from '@/lib/payroll-mobile-edits';
@@ -52,6 +52,7 @@ export async function POST(req:Request){
    if(!body.edit||typeof body.edit!=='object')return reply({error:'Revisa el formulario.'},400);
    const next=applyMobileEdit(current.data,body.edit as MobileEdit,body.action==='remove');
    const parsed=stateSchema.safeParse(next);if(!parsed.success)return reply({error:parsed.error.issues[0].message},400);
+  preserveCamiloCommissionRate(current.data,parsed.data);
    const permissionIssue=savePermissionIssue(current.data,parsed.data,user);if(permissionIssue)return reply({error:permissionIssue},403);
    const linkIssue=crmLinkIssue(current.data,parsed.data);if(linkIssue)return reply({error:linkIssue},400);
    if(body.action==='previewEdit'){await importCrmPeriods(current.data,parsed.data);const complete=stateSchema.safeParse(parsed.data);if(!complete.success)return reply({error:complete.error.issues[0].message},400);}

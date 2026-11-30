@@ -7,7 +7,7 @@ import {payrollUser,payrollHeaders} from '@/lib/payroll-access';
 import {readPayroll,writePayroll,deletePayrollPeriod} from '@/lib/payroll-store';
 import {stateSchema} from '@/lib/payroll-schema';
 import {calculate,closeIssues,normalizeRehearsalMovements} from '@/lib/payroll';
-import {reopenPeriod,deleteEmployee,validateSave} from '@/lib/payroll-policy';
+import {reopenPeriod,deleteEmployee,preserveCamiloCommissionRate,validateSave} from '@/lib/payroll-policy';
 import {can,hasSection,savePermissionIssue} from '@/lib/payroll-permissions';
 import {payrollReadAuthorized,payrollSectionGuard,combinePayrollGuards} from '@/lib/payroll-section-guard';
 export const dynamic='force-dynamic';
@@ -52,6 +52,7 @@ export async function POST(req:Request){
   }
   if(body.action!=='save')return reply({error:'Acción inválida.'},400);
   const parsed=stateSchema.safeParse(body.data);if(!parsed.success)return reply({error:parsed.error.issues[0].message},400);
+  preserveCamiloCommissionRate(current.data,parsed.data);
   const linkIssue=crmLinkIssue(current.data,parsed.data);if(linkIssue)return reply({error:linkIssue},400);
   const permissionIssue=savePermissionIssue(current.data,parsed.data,user);if(permissionIssue)return reply({error:permissionIssue},403);
   await importCrmPeriods(current.data,parsed.data);const complete=stateSchema.safeParse(parsed.data);if(!complete.success)return reply({error:complete.error.issues[0].message},400);

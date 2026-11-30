@@ -107,8 +107,8 @@ struct PeriodDetailView: View {
             Divider()
             if let general=d.calculation.general {
                 AmountRow(title:"Neto del equipo",value:general.team)
-                if let camilo=general.camilo {AmountRow(title:"Camilo · comisión del 5%",value:camilo)}
-                else {Text("Comisión de Camilo pendiente de revisión").font(.caption).foregroundStyle(.secondary)}
+                if let camilo=general.camilo {AmountRow(title:"Comisión Camilo",value:camilo)}
+                else {LabeledContent("Comisión Camilo", value: "Pendiente de revisión").font(.caption).foregroundStyle(.secondary)}
             }
             ViewThatFits(in: .horizontal) {
                 HStack {
@@ -131,8 +131,8 @@ struct PeriodDetailView: View {
             Text(generalAmount(d.calculation)).font(.system(.largeTitle,design:.rounded,weight:.bold)).minimumScaleFactor(0.6).lineLimit(1).monospacedDigit()
             if let general=d.calculation.general {
                 AmountRow(title:"Neto del equipo",value:general.team)
-                if let camilo=general.camilo {AmountRow(title:"Camilo · comisión del 5%",value:camilo)}
-                else {Text("Comisión de Camilo pendiente de revisión").font(.caption)}
+                if let camilo=general.camilo {AmountRow(title:"Comisión Camilo",value:camilo)}
+                else {LabeledContent("Comisión Camilo", value: "Pendiente de revisión").font(.caption)}
             }
             Label(d.period.isClosed ? "Quincena cerrada" : "Quincena abierta",systemImage:d.period.isClosed ? "lock.fill":"pencil").font(.caption.weight(.semibold))
                 .padding(.horizontal,12).padding(.vertical,7).background(.white.opacity(0.12),in:Capsule())
@@ -229,7 +229,7 @@ struct PeriodDetailView: View {
             AmountRow(title: "Ingresos", value: d.calculation.gross); AmountRow(title: "Descuentos", value: d.calculation.deductions)
             AmountRow(title: "Reintegros", value: d.calculation.reimbursements); AmountRow(title: "Ventas de shows", value: d.calculation.sale)
         }
-        if let commission = d.calculation.camiloCommission { CamiloCommissionSection(value: commission) }
+        if let commission = d.calculation.camiloCommission { CamiloCommissionSection(value: commission, openPeriod: !d.period.isClosed) }
         Section("Pagos del equipo") {
             if !d.period.isClosed && user.can(d.record["ownerOnly"].flag ? "modifyClosed" : "payroll") {
                 PayrollVacationLink(employee:nil, period:d.period.id)
@@ -284,16 +284,25 @@ struct AmountRow: View {
 
 struct CamiloCommissionSection: View {
     let value: PayrollCamiloCommission
+    var openPeriod = false
+    @EnvironmentObject private var store: PayrollStore
+    @State private var editor: PayrollEditorSession?
     var body: some View {
-        Section("Comisión de Camilo · 5%") {
+        Section("Comisión de Camilo") {
+            if openPeriod, let workspace = store.workspace, workspace.user.can("staff"),
+               let person = workspace.record("employees", id: Employee.camiloID), !person["deleted"].flag {
+                Button("Ajustar porcentaje") {
+                    editor = PayrollEditorSession(kind: .employee, workspace: workspace, detail: nil, record: person)
+                }
+                .disabled(!store.canWrite)
+                .sheet(item: $editor) { PayrollEditorView(session: $0) }
+            }
             AmountRow(title: "Ventas de todos los shows", value: value.sales)
             AmountRow(title: "Costos descontados", value: value.costs)
             AmountRow(title: "Costos promocionales excluidos", value: value.promotionalCosts)
             AmountRow(title: "Base de comisión", value: value.base)
             if let amount = value.amount { AmountRow(title: "Comisión para revisión", value: amount).accessibilityIdentifier("commission.amount") }
             else { Text("Pendiente de revisión de recorridos").foregroundStyle(.orange) }
-            if value.balance < 0 { Text("Los costos superan las ventas: comisión en cero, sin saldo al próximo corte.").font(.footnote) }
-            Text("Calculada por el servidor e incluida en el total general de nómina, en una línea independiente. Excluye salarios, honorarios fijos, novedades, reintegros y recorridos extra.").font(.footnote).foregroundStyle(.secondary)
             ForEach(value.issues, id: \.self) { Text($0).font(.footnote).foregroundStyle(.orange) }
             if value.unlinkedKilometers > 0 { AmountRow(title: "Kilómetros sin show, no descontados", value: value.unlinkedKilometers) }
             DisclosureGroup("Costos por show") {

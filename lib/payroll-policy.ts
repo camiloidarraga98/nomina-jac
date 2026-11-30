@@ -1,9 +1,16 @@
-import {routeDrivers} from './payroll';
+import {camiloEmployeeId,routeDrivers} from './payroll';
 import type {PayrollState,Period} from './payroll';
 export const isOwnerEmail=(email:string)=>email.trim().toLowerCase()==='camilo@mac2you.co';
 export function sameValue(a:unknown,b:unknown):boolean{if(a===b)return true;if(!a||!b||typeof a!=='object'||typeof b!=='object')return false;if(Array.isArray(a)!==Array.isArray(b))return false;const aa=a as Record<string,unknown>,bb=b as Record<string,unknown>,ak=Object.keys(aa).filter(k=>aa[k]!==undefined),bk=Object.keys(bb).filter(k=>bb[k]!==undefined);return ak.length===bk.length&&ak.every(k=>Object.hasOwn(bb,k)&&sameValue(aa[k],bb[k]));}
 export function reopenPeriod(p:Period,actor:string,authorized=isOwnerEmail(actor)){if(!authorized)throw new Error('No tienes permiso para modificar cierres de quincena.');if(p.status!=='cerrada'||!p.snapshot)throw new Error('La quincena no está cerrada.');if((p.revisions?.length||0)>=50)throw new Error('Este cierre alcanzó el límite de revisiones.');p.revisions=[...(p.revisions||[]),structuredClone(p.snapshot)];p.calculationBase={employees:structuredClone(p.snapshot.employees),settings:structuredClone(p.snapshot.settings)};p.ownerOnly=true;p.reopenedAt=new Date().toISOString();p.reopenedBy=actor;p.status='abierta';delete p.snapshot;}
 export function deleteEmployee(state:PayrollState,id:string){const e=state.employees.find(e=>e.id===id);if(!e||e.deleted)throw new Error('La persona no existe o ya fue eliminada.');for(const p of state.periods.filter(p=>p.status==='abierta'&&!p.calculationBase)){if(p.shows.some(s=>s.participants.some(x=>x.employeeId===id))||p.movements.some(x=>x.employeeId===id)||p.routes.some(x=>routeDrivers(x).some(d=>d.employeeId===id))||p.hours.some(x=>x.employeeId===id))throw new Error('Esta persona tiene registros en una quincena abierta. Retira esos registros o cierra la quincena antes de eliminarla.');}e.active=false;e.deleted=true;}
+// Older clients can omit this optional field when replacing an employee record.
+export function preserveCamiloCommissionRate(current:PayrollState,next:PayrollState){
+ const incoming=next.employees.find(e=>e.id===camiloEmployeeId);
+ if(!incoming||incoming.commissionRate!==undefined)return;
+ const saved=current.employees.find(e=>e.id===camiloEmployeeId)?.commissionRate;
+ if(saved!==undefined)incoming.commissionRate=saved;
+}
 export function validateSave(current:PayrollState,next:PayrollState,actor:string,canModifyClosed=isOwnerEmail(actor)):string|null{
  for(const old of current.employees){const e=next.employees.find(e=>e.id===old.id);if(!e)return 'Usa la opción Eliminar persona para conservar el historial.';if(!!e.deleted!==!!old.deleted)return 'Usa la opción de eliminar o restaurar persona.';if(old.deleted&&!sameValue(e,old))return 'Restaura la persona antes de modificarla.';}
  for(const old of current.employees){

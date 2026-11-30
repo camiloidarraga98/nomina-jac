@@ -212,7 +212,10 @@ La primera quincena abarca del 1 al 15; la segunda del 16 al último día del me
 
 Regla acordada:
 
-`Comisión de Camilo = 5% × máximo(0, ventas de todos los shows − costos de shows no promocionales)`
+`Comisión de Camilo = porcentaje de su ficha × máximo(0, ventas de todos los shows − costos de shows no promocionales)`
+
+El porcentaje inicial es 5 %. Se edita desde **Comisión de Camilo → Ajustar porcentaje** o desde su ficha en **Personal**. Al guardar, se aplica a las quincenas abiertas, incluidas las reabiertas. Cada cierre guarda el porcentaje y el importe aplicados.
+
 
 | Elemento | Tratamiento en la comisión |
 | --- | --- |
@@ -223,7 +226,7 @@ Regla acordada:
 | Nómina fija/dependientes, honorarios fijos quincenales, novedades, retenciones, reintegros, recorridos extra | Se excluyen. |
 | Todos los costos de un show marcado promocional | Se excluyen de esta base; permanecen en el costo real y en los pagos del equipo. |
 
-Desde el 29 de octubre, el **total general de nómina suma el neto del equipo y la comisión de Camilo**. Por su ajuste del30 de octubre, **Camilo Idarraga · Comisión del 5%** aparece dentro de la tabla general del resumen PDF, preliquidación y Excel, antes de los totales. La comisión se cuenta una sola vez y no crea un empleado ni un envío/desprendible individual automático. Si falta la comisión guardada o está pendiente de revisión, el general queda pendiente y el neto del equipo sigue visible. Si la base es negativa, comisión cero, sin arrastrar una deuda a la quincena siguiente. Un recorrido compartido no se cobra dos veces; si su asociación es ambigua se pide resolverla, no se inventa un reparto.
+Desde el 29 de octubre, el **total general de nómina suma el neto del equipo y la comisión de Camilo**. El renglón **Comisión Camilo** aparece dentro de la tabla general del resumen PDF, preliquidación y Excel, antes de los totales. La comisión se cuenta una sola vez y no crea un empleado ni un envío/desprendible individual automático. Si falta la comisión guardada o está pendiente de revisión, el general queda pendiente y el neto del equipo sigue visible. Si la base es negativa, comisión cero, sin arrastrar una deuda a la quincena siguiente. Un recorrido compartido no se cobra dos veces; si su asociación es ambigua se pide resolverla, no se inventa un reparto.
 
 **Gastos por show**: pestaña Gastos en web; en iPhone, Quincena → Actividad → Gastos por show. Cada registro tiene show, categoría, fecha, concepto, COP y observación opcional. La fecha del comprobante puede diferir de la fecha del show. Permite editar/eliminar con permisos y periodo abierto. **No genera un reintegro ni un pago**. No duplicar automáticamente el mismo gasto desde Gastos de viaje.
 
@@ -447,7 +450,7 @@ Esta tabla orienta, no sustituye leer la implementación/rutas/pruebas del cambi
 
 1. Leer esta guía y las reglas actuales antes de proponer algo que ya existe. Para «fotos», ir a la galería R2; para «abono», al CRM; para «gastos», usar el contexto show frente a reintegro y aclarar solo si sigue siendo ambiguo.
 2. Las decisiones posteriores de Camilo prevalecen sobre esta fecha. Si el código discrepa con una decisión, informar la diferencia y resolverla con evidencia; no declarar implementado algo solo porque esté documentado.
-3. No volver a preguntar por decisiones ya fijadas: comisión 5%, promoción, corte Colombia, permisos recientes, R2 sin Drive, nombre del contrato, Wallet retomado con certificado privado, push confirmado físicamente o mismo proyecto Xcode.
+3. No volver a preguntar por decisiones ya fijadas: comisión configurable de Camilo, promoción, corte Colombia, permisos recientes, R2 sin Drive, nombre del contrato, Wallet retomado con certificado privado, push confirmado físicamente o mismo proyecto Xcode.
 4. Mantener web/API y nativos coherentes cuando se pide «todo el ecosistema», con presentación apropiada a cada dispositivo y sin duplicar fórmulas financieras en Swift.
 5. Actualizar esta guía al cambiar un flujo, permiso de referencia o decisión. Registrar verificaciones en la documentación técnica sin confundir un build web con un binario nativo instalado.
 6. Trabajo desde un único chat Codex Cloud + GitHub privado. Después de agotar los minutos privados, Camilo hizo público el repositorio y pidió retomar Actions. GitHub confirmó la visibilidad pública y las pruebas online se reanudaron automáticamente; el workflow solo ejecuta runners estándar en repositorio público. Mantener la fuente en main, comprobar los resultados y conservar Run en el mismo Xcode para instalar físicamente. Las publicaciones web/API necesarias siguen autorizadas, sin nuevas confirmaciones rutinarias; la API de esta entrega ya está publicada. No configurar control remoto, SSH/VPN ni PR. El acceso GitHub no transfiere accesos Cloudflare ni sesiones.
