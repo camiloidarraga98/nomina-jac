@@ -61,6 +61,9 @@ struct PaymentDetailView: View {
                     Text(first.name).font(.title2.weight(.semibold))
                     LabeledContent("Documento", value: first.document); LabeledContent("Cargo", value: first.role)
                     AmountRow(title: "Neto total de la persona", value: rows.reduce(0) { $0 + $1.net })
+                    if !period.isClosed, user.can(period.ownerOnly == true ? "modifyClosed" : "payroll"), rows.contains(where: { $0.category == "administracion" }) {
+                        PayrollVacationLink(employee:first.employeeId, period:period.id)
+                    }
                 }
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                     Section(PayrollFormat.category(row.category)) {

@@ -231,6 +231,9 @@ struct PeriodDetailView: View {
         }
         if let commission = d.calculation.camiloCommission { CamiloCommissionSection(value: commission) }
         Section("Pagos del equipo") {
+            if !d.period.isClosed && user.can(d.record["ownerOnly"].flag ? "modifyClosed" : "payroll") {
+                PayrollVacationLink(employee:nil, period:d.period.id)
+            }
             TextField("Buscar persona o cargo", text: $search).accessibilityIdentifier("payments.search")
             Picker("Grupo", selection: $category) { Text("Todos").tag(""); ForEach(PayrollChoices.categories, id: \.0) { Text($0.1).tag($0.0) } }
             let rows = d.calculation.rows.filter { (category.isEmpty || $0.category == category) && (search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) || $0.role.localizedCaseInsensitiveContains(search)) }

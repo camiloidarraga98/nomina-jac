@@ -3,6 +3,7 @@ import type { Employee, Hours, Period, Item } from './payroll'
 export type VacationLeave = {
   start: string
   end: string
+  dates?: string[]
   paidDays: number
   businessDays: number
   transportDays: number
@@ -27,6 +28,29 @@ export function vacationOverlap(start: string, end: string, window: { start: str
     last = end < window.end ? end : window.end
   if (!start || !end || first > last) return 0
   return Math.round((Date.parse(last + 'T12:00:00Z') - Date.parse(first + 'T12:00:00Z')) / 86400000) + 1
+}
+
+export function vacationDates(start: string, end: string): string[] {
+  const first = Date.parse(start + 'T12:00Z'), last = Date.parse(end + 'T12:00Z')
+  const length = Math.round((last - first) / 86400000) + 1
+  if (!Number.isInteger(length) || length < 1 || length > 31) return []
+  return Array.from({ length }, (_, i) => new Date(first + i * 86400000).toISOString().slice(0, 10))
+}
+
+// Group only consecutive dates so that a payslip never reports workdays as rest days.
+export function vacationDatesLabel(leave: VacationLeave) {
+  if (!leave.dates) return leave.start + ' – ' + leave.end
+  const parts: string[] = []
+  let start = leave.dates[0], previous = start
+  for (const date of leave.dates.slice(1)) {
+    if (Date.parse(date) - Date.parse(previous) !== 86400000) {
+      parts.push(start === previous ? start : start + ' – ' + previous)
+      start = date
+    }
+    previous = date
+  }
+  parts.push(start === previous ? start : start + ' – ' + previous)
+  return parts.join(', ')
 }
 
 export function eligibleTransport(
@@ -68,12 +92,22 @@ export function vacationIssue(h: Hours, employee: Employee | undefined, period: 
         ? 30 - Number(window.end.slice(-2))
         : 0
       : 0
-  if (v.paidDays > span + adjustment)
+  if (v.dates) {
+    const dates = new Set(v.dates)
+    const ordered = vacationDates(v.start, v.end).filter(date => dates.has(date))
+    if (!ordered.length || ordered[0] !== v.start || ordered.at(-1) !== v.end ||
+        ordered.length !== v.dates.length || ordered.some((date, i) => date !== v.dates![i]))
+      return 'Selecciona fechas de vacaciones distintas dentro del corte.'
+  }
+  const selected = v.dates?.length ?? span
+  if (v.dates && v.paidDays < Math.min(selected, cycleDays(employee)))
+    return 'Los días pagados deben cubrir todas las fechas de descanso seleccionadas.'
+  if (v.paidDays > selected + adjustment)
     return 'Los días de vacaciones pagados superan el tramo registrado en este corte.'
   if (
     !Number.isInteger(v.businessDays) ||
     v.businessDays < 0 ||
-    v.businessDays > span ||
+    v.businessDays > selected ||
     v.businessDays > v.paidDays
   )
     return 'Revisa los días hábiles según la jornada y los festivos del tramo.'
@@ -101,7 +135,7 @@ export function vacationItem(h: Hours): Item {
     rate: cents(v.monthlyBase / 30),
     amount: vacationPay(v),
     kind: 'ingreso',
-    reference: v.start + ' – ' + v.end + ' · ' + v.businessDays + ' hábiles en este corte'
+    reference: vacationDatesLabel(v) + ' · ' + v.businessDays + ' hábiles en este corte'
   }
 }
 

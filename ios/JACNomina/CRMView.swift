@@ -2,9 +2,9 @@ import SwiftUI
 import Combine
 import PDFKit
 import UniformTypeIdentifiers
+import WebKit
 #if os(iOS)
 import UIKit
-import WebKit
 #else
 import AppKit
 #endif
@@ -479,22 +479,25 @@ private struct CRMShowNavigationTitle: ViewModifier {
         else { content.navigationTitle(title).jacInlineTitle() }
     }
 }
-#if os(iOS)
 enum PayrollPortalDestination {
     case siigo(show: String)
     case benefits(employee: String, period: String?)
+    case vacation(employee: String?, period: String)
 
     var section: JACSection {
-        switch self { case .siigo: return .crm; case .benefits: return .payroll }
+        switch self { case .siigo: return .crm; case .benefits, .vacation: return .payroll }
     }
     var path: String {
-        switch self { case .siigo: return "/crm/siigo"; case .benefits: return "/nomina/prestaciones" }
+        switch self { case .siigo: return "/crm/siigo"; case .benefits: return "/nomina/prestaciones"; case .vacation: return "/nomina/vacaciones" }
     }
     func url(at base: URL) -> URL {
         var items: [URLQueryItem]
         switch self {
         case .siigo(let show):
             items = [URLQueryItem(name: "show", value: show)]
+        case .vacation(let employee, let period):
+            items = [URLQueryItem(name:"periodo", value:period)]
+            if let employee { items.append(URLQueryItem(name:"empleado", value:employee)) }
         case .benefits(let employee, let period):
             items = [URLQueryItem(name: "empleado", value: employee)]
             if let period { items.append(URLQueryItem(name: "periodo", value: period)) }
@@ -502,13 +505,27 @@ enum PayrollPortalDestination {
         return base.appendingPathComponent(String(path.dropFirst())).appending(queryItems:items)
     }
 }
-struct PayrollPortalView: UIViewRepresentable {
+#if os(iOS)
+typealias PayrollPortalRepresentable = UIViewRepresentable
+#else
+typealias PayrollPortalRepresentable = NSViewRepresentable
+#endif
+struct PayrollPortalView: PayrollPortalRepresentable {
     let client: PayrollClient
     let userID: String
     let destination: PayrollPortalDestination
 
     func makeCoordinator() -> Coordinator { Coordinator(client:client, userID:userID, destination:destination) }
-    func makeUIView(context: Context) -> WKWebView {
+    #if os(iOS)
+    func makeUIView(context: Context) -> WKWebView { makeWeb(context:context) }
+    func updateUIView(_ web: WKWebView, context: Context) {}
+    static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) { dispose(web,coordinator) }
+    #else
+    func makeNSView(context: Context) -> WKWebView { makeWeb(context:context) }
+    func updateNSView(_ web: WKWebView, context: Context) {}
+    static func dismantleNSView(_ web: WKWebView, coordinator: Coordinator) { dispose(web,coordinator) }
+    #endif
+    private func makeWeb(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.defaultWebpagePreferences.allowsContentJavaScript = false
@@ -528,8 +545,7 @@ struct PayrollPortalView: UIViewRepresentable {
         }
         return web
     }
-    func updateUIView(_ web: WKWebView, context: Context) {}
-    static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
+    private static func dispose(_ web: WKWebView, _ coordinator: Coordinator) {
         coordinator.active=false
         web.stopLoading()
         web.navigationDelegate=nil
@@ -549,28 +565,36 @@ struct PayrollPortalView: UIViewRepresentable {
         }
         func showError(_ web: WKWebView) {
             guard active else { return }
+            let text = "No se pudo abrir el módulo. Comprueba la conexión y vuelve a abrirlo con tu cuenta de JAC."
+            #if os(iOS)
             let message=UILabel()
-            message.text="No se pudo abrir la ficha. Comprueba la conexión y vuelve a abrir la ficha con tu cuenta de JAC."
+            message.text=text
             message.numberOfLines=0;message.textAlignment = .center;message.textColor = .secondaryLabel
-            message.backgroundColor = .systemBackground;message.translatesAutoresizingMaskIntoConstraints=false
+            message.backgroundColor = .systemBackground
+            #else
+            let message=NSTextField(wrappingLabelWithString:text)
+            message.alignment = .center
+            #endif
+            message.translatesAutoresizingMaskIntoConstraints=false
             web.addSubview(message)
             NSLayoutConstraint.activate([message.leadingAnchor.constraint(equalTo:web.leadingAnchor,constant:24),message.trailingAnchor.constraint(equalTo:web.trailingAnchor,constant:-24),message.centerYAnchor.constraint(equalTo:web.centerYAnchor)])
         }
-        func webView(_ web:WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler:@escaping (WKNavigationActionPolicy)->Void) {
+        func webView(_ web:WKWebView, decidePolicyFor action:WKNavigationAction, preferences:WKWebpagePreferences,
+                     decisionHandler:@escaping (WKNavigationActionPolicy, WKWebpagePreferences)->Void) {
             guard isCurrent, action.targetFrame?.isMainFrame == true, let url=action.request.url,
-                  url.scheme == "https",url.host == client.baseURL.host,url.port == client.baseURL.port,
-                  url.path == destination.path else {
+                  url.scheme == "https", url.host == client.baseURL.host, url.port == client.baseURL.port,
+                  url.path == destination.path || (destination.section == .payroll && url.path == "/nomina/vacaciones") else {
                 if action.request.url?.path == "/acceso" || !isCurrent { showError(web) }
-                decisionHandler(.cancel);return
+                decisionHandler(.cancel, preferences); return
             }
-            decisionHandler(.allow)
+            preferences.allowsContentJavaScript = url.path == "/nomina/vacaciones"
+            decisionHandler(.allow, preferences)
         }
         func webView(_ web: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
             if (error as NSError).code != NSURLErrorCancelled { showError(web) }
         }
     }
 }
-#endif
 
 struct CRMMetric:View {
     let title:String;let value:JSONValue

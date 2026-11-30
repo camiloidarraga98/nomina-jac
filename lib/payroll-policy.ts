@@ -13,8 +13,9 @@ export function validateSave(current:PayrollState,next:PayrollState,actor:string
   if(old.benefits.payments.some(payment=>!sameValue(payment,profile.payments.find(p=>p.id===payment.id))))return 'Conserva los registros de pago y consignación de prestaciones.';
  }
  for(const p of current.periods){const n=next.periods.find(n=>n.id===p.id);if(!n)return 'Usa la opción Eliminar quincena, exclusiva de administradores, para borrar un período.';if(p.status==='cerrada'&&(!n||!sameValue(n,p)))return 'Reabre la quincena antes de modificarla.';if(p.ownerOnly&&!canModifyClosed&&(!n||!sameValue(n,p)))return 'No tienes permiso para modificar cierres de quincena.';if(p.ownerOnly&&p.status==='abierta'&&!n)return 'No se puede eliminar una quincena reabierta.';
- for(const h of p.hours)if(h.vacationLeave&&n.hours.find(other=>other.employeeId===h.employeeId)?.vacationLeave===undefined)
-  return 'Actualiza el formulario para conservar las vacaciones registradas. Puedes retirarlas de forma explícita en Horas y salarios.';
+ for(const h of p.hours){const leave=n.hours.find(other=>other.employeeId===h.employeeId)?.vacationLeave;
+ if(h.vacationLeave&&(leave===undefined||(h.vacationLeave.dates&&leave&&!leave.dates)))
+  return 'Actualiza el formulario para conservar las vacaciones registradas. Puedes retirarlas de forma explícita en Horas y salarios.';}
  if(p.showExpenses?.length&&n&&n.showExpenses===undefined)return 'Actualiza el formulario para conservar los gastos vinculados a shows.';
  if(n)for(const show of p.shows)if(show.promotional===true&&n.shows.find(s=>s.id===show.id)?.promotional===undefined&&n.shows.some(s=>s.id===show.id))return 'Actualiza el formulario para conservar la clasificación promocional del show.';
  if(n)for(const show of p.shows){const next=n.shows.find(s=>s.id===show.id);if(show.halfPay===true&&next?.promotional===true&&next.halfPay===undefined)return 'Actualiza el formulario para conservar el pago del 50% del show promocional.';}

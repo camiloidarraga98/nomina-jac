@@ -4,7 +4,7 @@ import {benefitsIssue} from './payroll-benefits';
 import {vacationIssue} from './payroll-vacation';
 import {canReceiveRoutePay} from './payroll-routes';
 const amount=z.number().finite().min(0).max(1e12),id=z.string().min(1).max(80),str=z.string().max(180),date=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(s=>!Number.isNaN(Date.parse(s))&&new Date(s+'T12:00:00Z').toISOString().slice(0,10)===s,'Fecha inválida');
-const leave=z.object({start:date,end:date,paidDays:z.number().int().min(1).max(30),businessDays:z.number().int().min(0).max(31),
+const leave=z.object({start:date,end:date,dates:z.array(date).min(1).max(31).optional(),paidDays:z.number().int().min(1).max(30),businessDays:z.number().int().min(0).max(31),
   transportDays:z.number().int().min(0).max(30),basis:z.enum(['fixed','variable']),monthlyBase:amount.positive(),previousIbc:amount});
 const benefitPeriod=z.string().regex(/^(19|20)\d{2}(-S[12])?$/);
 const benefitProfile=z.object({start:date,end:date.optional(),workweek:z.enum(['monFri','monSat','custom']).optional(),openingDate:date,openingUsed:z.number().int().min(0).max(3000),regime:z.enum(['ordinary','integral']),

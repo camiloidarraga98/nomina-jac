@@ -73,7 +73,8 @@ await put(
   )
 )
 const core = await bundle("export {calculate,closeIssues} from './lib/payroll';"),
-  nav = await get(here, 'navigation.js')
+  nav = await get(here, 'navigation.js'),
+  calendar = await get(process.cwd(),'public/assets/jac-vacaciones-corte-v1.js')
 const entry = await get(here, 'entry.mjs')
 await put(
   'jac-benefits-entry.mjs',
@@ -85,6 +86,6 @@ await put(
 )
 await put(
   'jac-benefits-client.mjs',
-  'export const core=' + JSON.stringify(core) + ';\nexport const navigation=' + JSON.stringify(nav) + ';\n'
+  'export const core=' + JSON.stringify(core) + ';\nexport const navigation=' + JSON.stringify(nav) + ';\nexport const calendar=' + JSON.stringify(calendar) + ';\n'
 )
 console.log('Preservados los demás módulos. Calculadora web:', clientAsset, 'SSR:', ssr)

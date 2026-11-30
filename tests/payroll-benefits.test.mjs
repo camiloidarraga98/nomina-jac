@@ -269,3 +269,66 @@ test('jornadas de cinco y seis días, festivos trasladados y Semana Santa', () =
   assert.equal(workingDays('2026-11-16', '2026-11-22', 'monFri'), 4)
   assert.equal(workingDays('2026-11-16', '2026-11-22', 'custom'), null)
 })
+
+test('quincena con vacaciones desde nómina: selección discontinua, corte comercial completo y versiones', async () => {
+  const {s, e, p} = fixture()
+  e.benefits.workweek = 'monFri'
+  const origin = 'https://jac.example', url = origin + '/nomina/vacaciones?periodo=' + p.id
+  let state = s, version = 1
+  const dispatch = async req => {
+    if (req.method === 'POST') {
+      const b = await req.json()
+      assert.equal(b.version,version)
+      assert.equal(stateSchema.safeParse(b.data).success,true)
+      state=b.data
+      version++
+    }
+    return Response.json({data:state,version})
+  }
+  const call = async (fields, employee = e.id) => {
+    const body = new URLSearchParams()
+    if (fields) for (const [key,value] of Object.entries({version,...fields})) {
+      for (const v of Array.isArray(value) ? value : [value]) body.append(key,String(v))
+    }
+    return payrollBenefitsHttp(new Request(url + (employee ? '&empleado='+employee : ''), fields ?
+      {method:'POST',headers:{origin},body} : undefined),dispatch)
+  }
+  assert.match(await (await call(null,'')).text(),/Distribuir días/)
+  const dates = ['01','03','04','05','07','10','12','15'].map(d=>'2025-03-'+d)
+  const fields = {mode:'partial',rest:dates,previousIbc:1750905,monthlyBase:1750905,basis:'fixed',paidDays:8,ordinary:7,transportDays:7}
+  assert.match(await (await call({...fields,action:'preview'})).text(),/7 días laborados · 8 días de vacaciones pagados/)
+  assert.equal(version,1)
+  assert.equal((await call({...fields,action:'saveLeave',rest:[...dates, dates[0]]})).status,400)
+  assert.equal((await call({...fields,action:'saveLeave',ordinary:12})).status,400)
+  assert.equal((await call({...fields,action:'saveLeave',rest:[...dates,'2025-04-01']})).status,400)
+  assert.equal((await call({...fields,action:'saveLeave'})).status,200)
+  let h=state.periods[0].hours[0]
+  assert.deepEqual(h.vacationLeave.dates,dates)
+  assert.equal(h.vacationLeave.businessDays,6)
+  assert.equal(h.vacations,466908)
+  assert.equal((await call({...fields,action:'saveLeave',version:1})).status,409)
+  const obsolete=structuredClone(state)
+  delete obsolete.periods[0].hours[0].vacationLeave.dates
+  assert.ok(validateSave(state,obsolete,'demo'))
+  assert.equal((await call({...fields,mode:'full',action:'saveLeave'})).status,200)
+  h=state.periods[0].hours[0]
+  assert.deepEqual([h.days,h.vacationLeave.paidDays,h.vacationLeave.transportDays,h.vacationLeave.dates.length],[0,15,0,15])
+  assert.equal((await call({action:'remove',confirm:'yes'})).status,200)
+  assert.equal(state.periods[0].hours[0].days,15)
+  for (const [start,end,count] of [['2025-02-16','2025-02-28',13],['2025-03-16','2025-03-31',16]]) {
+    state.employees[0].benefits={...e.benefits,start:'2020-01-01',openingDate:'2021-01-01'}
+    Object.assign(state.periods[0],{start,end})
+    assert.equal((await call({...fields,mode:'full',action:'saveLeave'})).status,200)
+    const leave=state.periods[0].hours[0].vacationLeave
+    assert.deepEqual([leave.paidDays,leave.dates.length,leave.transportDays],[15,count,0])
+    assert.equal((await call({action:'remove',confirm:'yes'})).status,200)
+  }
+  state.periods[0].hours[0].days=7
+  Object.assign(state.periods[0],{start:'2025-03-01',end:'2025-03-15'})
+  assert.equal((await call({...fields,action:'saveLeave'})).status,400)
+  assert.equal((await call({...fields,budget:'cycle',action:'saveLeave'})).status,200)
+  assert.equal(state.periods[0].hours[0].days,7)
+  assert.equal(state.periods[0].hours[0].vacationLeave.paidDays,8)
+  state.periods[0].status='cerrada'
+  assert.equal((await call({...fields,action:'saveLeave'})).status,409)
+})

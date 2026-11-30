@@ -134,3 +134,21 @@ struct BenefitProfileLink: View {
         }
     }
 }
+
+struct PayrollVacationLink: View {
+    @EnvironmentObject private var store: PayrollStore
+    let employee: String?
+    let period: String
+
+    var body: some View {
+        if let user = store.overview?.user, user.hasSection(.payroll) {
+            NavigationLink {
+                PayrollPortalView(client:store.client, userID:user.id, destination:.vacation(employee:employee, period:period))
+                    .id(user.id + period + (employee ?? ""))
+                    .navigationTitle("Liquidar con vacaciones").jacInlineTitle()
+                    .onDisappear { Task { try? await store.refresh() } }
+            } label: { Label("Liquidar con vacaciones", systemImage:"calendar.badge.clock") }
+            .disabled(!store.canWrite)
+        }
+    }
+}
