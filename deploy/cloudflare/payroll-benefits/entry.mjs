@@ -2,9 +2,12 @@ import application from './__PREVIOUS_ENTRY__';
 import {payrollBenefitsHttp} from './jac-benefits-module.mjs';
 import {core,navigation,calendar} from './jac-benefits-client.mjs';
 export * from './__PREVIOUS_ENTRY__';
-const original='__ORIGINAL_ASSET__',facade='/assets/jac-nomina-prestaciones-v2.js',rules='/assets/jac-calculo-prestaciones-v2.js',nav='/assets/jac-ficha-laboral-v2.js';
+const original='__ORIGINAL_ASSET__',facade='/assets/jac-nomina-prestaciones-v3.js',rules='/assets/jac-calculo-prestaciones-v3.js',nav='/assets/jac-ficha-laboral-v2.js';
 const assets=new Map([[facade,`export * from "${original}?original";export {calculate as __CALC_ALIAS__,closeIssues as __CLOSE_ALIAS__} from "${rules}";`],[rules,core],[nav,navigation],['/assets/jac-vacaciones-corte-v1.js',calendar]]);
-for(const path of [facade,rules,nav])assets.set(path.replace('-v2.js','-v1.js'),assets.get(path));
+for(const path of [facade,rules]){
+  for(const version of [1,2]) assets.set(path.replace('-v3.js','-v'+version+'.js'),assets.get(path));
+}
+assets.set('/assets/jac-ficha-laboral-v1.js',navigation);
 const pages=new Set(['/','/personal','/crm','/asistencia-equipo','/gastos-de-viaje','/agenda','/itinerarios','/alertas','/reglas','/conceptos','/archivo','/correos','/mi-cuenta','/usuarios','/musica','/fotografia']);
 export default {
  ...application,

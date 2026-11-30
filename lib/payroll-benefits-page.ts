@@ -15,6 +15,9 @@ import { calculate, periodLabel, type Employee, type PayrollState, type Period, 
 import {
   cycleDays,
   eligibleTransport,
+  salaryRowFor,
+  vacationContributionBasis,
+  type VacationContributionBasis,
   vacationIssue,
   vacationPay,
   vacationWindow,
@@ -167,8 +170,7 @@ function leaveForm(s: Screen, form?: FormData) {
  ${field('Días con derecho a transporte (vacío = ordinarios)', `<input name="transportDays" type="number" min="0" max="${eligible ? cycleDays(historical) : 0}" value="${esc(f('transportDays', old?.transportDays ?? (eligible ? '' : 0)))}">`)}
  ${field('Tipo de salario', select('basis', option('fixed', 'Fijo', String(f('basis', old?.basis ?? 'fixed'))) + option('variable', 'Variable', String(f('basis', old?.basis ?? 'fixed')))))}
  ${field('Base mensual al iniciar el disfrute (COP)', num('monthlyBase', f('monthlyBase', old?.monthlyBase ?? historical.salary), 1e12, '0.01', 0.01))}
- ${field('Último IBC mensual anterior al disfrute (COP)', num('previousIbc', f('previousIbc', old?.previousIbc ?? ''), 1e12, '0.01', historical.health || historical.pension ? 0.01 : 0))}
- </div><small>Para salario variable ingresa el promedio ordinario del año anterior al inicio. Excluye horas extras y remuneración por trabajo en descansos obligatorios. El IBC es el reportado antes de iniciar las vacaciones.</small>
+ </div><small>Para salario variable ingresa el promedio ordinario del año anterior al inicio. Excluye horas extras y remuneración por trabajo en descansos obligatorios.</small>
  ${!old && h?.vacations ? `<label class="check"><input type="checkbox" name="replaceManual" value="yes" required${form?.get('replaceManual') === 'yes' ? ' checked' : ''}>Sustituir el valor manual anterior de ${cash(h.vacations)} por este desglose.</label>` : ''}<button>Previsualizar quincena</button>`
   return (
     intro +
@@ -211,7 +213,6 @@ function vacationScreen(s: Screen, form?: FormData) {
   const hasTransport = eligibleTransport(e,period)
   const restOptions = Array.from({length:cycle+1},(_,i)=>option(String(i),String(i),String(paid))).join('')
   const ordinary = get('ordinary', Math.min(cycle, hours?.days ?? cycle))
-  const priorIbc = old?.previousIbc ?? (e.health || e.pension ? '' : 0)
   const formBody = `<p><strong>${esc(e.name)}</strong> · ${esc(periodLabel(period))}</p>${contractFields}
     <fieldset data-days data-cycle="${cycle}" data-registered="${Math.min(cycle,registered)}" data-schedule="${esc(formSchedule)}" data-transport="${hasTransport}"><legend>Distribución del corte</legend>
     <div class="modes"><label><input type="radio" name="mode" value="partial"${full ? '' : ' checked'}>Descanso parcial</label>
@@ -222,8 +223,7 @@ function vacationScreen(s: Screen, form?: FormData) {
     <p>Marca las fechas de descanso. Las demás fechas quedan como ordinarias en este reparto.</p><div class="days">${counts}</div>
     <p class="count" role="status" data-count></p></fieldset>
     <div class="fields">${field('Días hábiles a descontar del saldo',num('businessDays',get('businessDays',old?.businessDays ?? ''),31))}
-    ${field('Días con auxilio de transporte',num('transportDays',get('transportDays',old?.transportDays ?? (hasTransport ? ordinary : 0)),hasTransport ? cycle : 0))}
-    ${field('Último IBC mensual reportado antes de vacaciones (COP)',num('previousIbc',get('previousIbc',priorIbc),1e12,'0.01',e.health || e.pension ? 0.01 : 0))}</div>
+    ${field('Días con auxilio de transporte',num('transportDays',get('transportDays',old?.transportDays ?? (hasTransport ? ordinary : 0)),hasTransport ? cycle : 0))}</div>
     <details${get('basis',old?.basis ?? 'fixed') === 'variable' ? ' open' : ''}><summary>Base salarial de las vacaciones</summary><div class="fields">
     ${field('Tipo de salario',select('basis',option('fixed','Fijo',String(get('basis',old?.basis ?? 'fixed')))+option('variable','Variable',String(get('basis',old?.basis ?? 'fixed')))))}
     ${field('Base mensual de vacaciones (COP)',num('monthlyBase',get('monthlyBase',old?.monthlyBase ?? e.salary),1e12,'0.01',0.01))}</div><small>Para salario variable ingresa el promedio ordinario del año anterior al disfrute.</small></details>
@@ -309,7 +309,6 @@ function fieldNum(f: FormData, k: string, min: number, max: number, integer = fa
           paidDays: 'días de vacaciones',
           businessDays: 'días hábiles',
           monthlyBase: 'base mensual',
-          previousIbc: 'IBC anterior',
           ordinary: 'días ordinarios',
           transportDays: 'días con transporte'
         }[k] ?? k) +
@@ -323,6 +322,7 @@ function readDate(f: FormData, k: string) {
   return v
 }
 function prepare(s: Screen, f: FormData) {
+  let contribution: VacationContributionBasis | undefined
   if (s.quick) {
     if (!['preview', 'saveLeave', 'remove'].includes(String(f.get('action')))) throw Error('Acción de quincena inválida.')
     if (!s.employee.benefits && f.get('action') !== 'remove') {
@@ -446,6 +446,7 @@ function prepare(s: Screen, f: FormData) {
         }
         const basis = f.get('basis')
         if (basis !== 'fixed' && basis !== 'variable') throw Error('Selecciona el tipo de salario.')
+        contribution = vacationContributionBasis(s.state.periods, period, e, from)
         h.vacationLeave = {
           start: from,
           end: until,
@@ -462,7 +463,7 @@ function prepare(s: Screen, f: FormData) {
               : 0,
           basis,
           monthlyBase: fieldNum(f, 'monthlyBase', 0.01, 1e12),
-          previousIbc: fieldNum(f, 'previousIbc', 0, 1e12)
+          previousIbc: contribution.monthly
         }
         const window = vacationWindow(e, period)
         if (h.vacationLeave.start < window.start || h.vacationLeave.end > window.end)
@@ -477,17 +478,25 @@ function prepare(s: Screen, f: FormData) {
   }
   const issue = benefitsIssue(s.state, s.today)
   if (issue) throw Error(issue)
+  return contribution
 }
-function preview(s: Screen, f: FormData) {
-  const row = calculate(s.state, s.period!).rows.find(
-    (r) => r.employeeId === s.employee.id && r.category === 'administracion'
-  )!
+function contributionDetail(basis?: VacationContributionBasis) {
+  if (!basis || basis.source === 'exempt') return ''
+  const source = {
+    saved: 'Base mensual que se guardó para el disfrute',
+    previousPayroll: 'Base mensual calculada con la nómina cerrada del mes anterior',
+    salary: 'Base mensual calculada con el salario y el porcentaje de aportes del corte'
+  }[basis.source]
+  return `<details><summary>Detalle de aportes</summary><p>${source} · ${cash(basis.monthly)}</p></details>`
+}
+function preview(s: Screen, f: FormData, contribution?: VacationContributionBasis) {
+  const row = salaryRowFor(calculate(s.state, s.period!).rows, s.employee.id)!
   const recorded = s.period!.hours.find(h => h.employeeId === s.employee.id)!
   const fields = Array.from(f.entries())
-    .filter(([k]) => k !== 'action' && k !== 'version')
+    .filter(([k]) => k !== 'action' && k !== 'version' && k !== 'previousIbc')
     .map(([k, v]) => hidden(k, v))
     .join('')
-  return `<section><h2>Revisa la quincena de ${esc(s.employee.name)}</h2><p>${esc(periodLabel(s.period!))} · Borrador</p><p>${recorded.days} días laborados · ${recorded.vacationLeave!.paidDays} días de vacaciones pagados</p>${s.quick ? '<p>Descanso · ' + esc(vacationDatesLabel(recorded.vacationLeave!)) + '</p>' : ''}<p>${recorded.vacationLeave!.businessDays} días hábiles a descontar del saldo.</p>${s.quick && !recorded.vacationLeave!.transportDays ? '<p>Auxilio de transporte del corte · $0 (0 días)</p>' : ''}<div class="table-wrap"><table><thead><tr><th>Concepto</th><th>Cantidad</th><th>Valor</th></tr></thead><tbody>${row.items.map((item) => `<tr><td>${esc(item.concept)}</td><td>${item.quantity}</td><td class="num">${item.kind === 'deduccion' ? '−' : ''}${cash(item.amount)}</td></tr>`).join('')}</tbody></table></div><p><strong>Neto del corte · ${cash(row.net)}</strong></p>${post(s, 'saveLeave', fields + '<button>Guardar vacaciones en la quincena</button>')}${s.quick ? post(s,'edit',fields+'<button class="secondary">Ajustar días</button>') : `<a href="${esc(screenUrl(s))}#vacaciones">Volver a la ficha</a>`}</section>`
+  return `<section><h2>Revisa la quincena de ${esc(s.employee.name)}</h2><p>${esc(periodLabel(s.period!))} · Borrador</p><p>${recorded.days} días laborados · ${recorded.vacationLeave!.paidDays} días de vacaciones pagados</p>${s.quick ? '<p>Descanso · ' + esc(vacationDatesLabel(recorded.vacationLeave!)) + '</p>' : ''}<p>${recorded.vacationLeave!.businessDays} días hábiles a descontar del saldo.</p>${s.quick && !recorded.vacationLeave!.transportDays ? '<p>Auxilio de transporte del corte · $0 (0 días)</p>' : ''}<div class="table-wrap"><table><thead><tr><th>Concepto</th><th>Cantidad</th><th>Valor</th></tr></thead><tbody>${row.items.map((item) => `<tr><td>${esc(item.concept)}</td><td>${item.quantity}</td><td class="num">${item.kind === 'deduccion' ? '−' : ''}${cash(item.amount)}</td></tr>`).join('')}</tbody></table></div><p><strong>Neto del corte · ${cash(row.net)}</strong></p>${contributionDetail(contribution)}${post(s, 'saveLeave', fields + '<button>Guardar vacaciones en la quincena</button>')}${s.quick ? post(s,'edit',fields+'<button class="secondary">Ajustar días</button>') : `<a href="${esc(screenUrl(s))}#vacaciones">Volver a la ficha</a>`}</section>`
 }
 export async function payrollBenefitsHttp(req: Request, dispatch: (request: Request) => Promise<Response>) {
   const url = new URL(req.url), quick = url.pathname === vacationPath
@@ -575,11 +584,11 @@ export async function payrollBenefitsHttp(req: Request, dispatch: (request: Requ
     draft.employee = draft.state.employees.find(e => e.id === employee.id)!
     draft.period = draft.state.periods.find(p => p.id === period?.id)
     try {
-      prepare(draft, f)
+      const contribution = prepare(draft, f)
+      if (f.get('action') === 'preview') return render(preview(draft, f, contribution))
     } catch (e) {
       return render('<p class="error" role="alert">' + esc((e as Error).message) + '</p>' + (quick ? vacationScreen(s,f) : back), 400)
     }
-    if (f.get('action') === 'preview') return render(preview(draft, f))
     const saved = await api({ action: 'save', data: draft.state, version })
     if (!saved.ok) {
       const error = (await saved.json().catch(() => ({}))) as { error?: string }

@@ -1,4 +1,4 @@
-import type { Employee, Hours, Period, Item } from './payroll'
+import type { Employee, Hours, Period, Item, PayrollRow } from './payroll'
 
 export type VacationLeave = {
   start: string
@@ -120,7 +120,7 @@ export function vacationIssue(h: Hours, employee: Employee | undefined, period: 
     return 'El auxilio solo aplica a días con derecho a transporte fuera de las vacaciones.'
   if (!(v.monthlyBase > 0)) return 'Indica la base mensual de vacaciones.'
   if ((employee.health || employee.pension) && !(v.previousIbc > 0))
-    return 'Indica el último IBC mensual reportado antes del disfrute.'
+    return 'Revisa el porcentaje de base de aportes del empleado en las condiciones salariales del corte.'
   if (h.vacations !== vacationPay(v)) return 'Actualiza las vacaciones por días antes de guardar el valor.'
   return null
 }
@@ -142,6 +142,74 @@ export function vacationItem(h: Hours): Item {
 export function payrollContributionBase(earnings: number, fraction: number, leave?: VacationLeave | null) {
   if (!leave) return cents(earnings * fraction)
   return cents((earnings - vacationPay(leave)) * fraction + (leave.previousIbc * leave.paidDays) / 30)
+}
+
+export type VacationContributionBasis = {
+  monthly: number
+  source: 'saved' | 'previousPayroll' | 'salary' | 'exempt'
+}
+
+function dayBefore(date: string) {
+  return new Date(Date.parse(date + 'T00:00Z') - 86400000).toISOString().slice(0, 10)
+}
+
+export function salaryRowFor(rows: PayrollRow[] | undefined, employeeId: string) {
+  // An employee can also have a separate service-fee row in the same category.
+  return rows?.findLast(row => {
+    const wage = row.items?.[0]
+    return row.employeeId === employeeId && row.category === 'administracion' &&
+      wage?.kind === 'ingreso' && wage.concept === `Salario (${wage.quantity} días)`
+  })
+}
+
+function closedMonthContributionBase(periods: Period[], employeeId: string, month: string) {
+  let days = 0, total = 0
+  for (const period of periods) {
+    if (period.status !== 'cerrada' || period.start.slice(0, 7) !== month) continue
+    const snapshot = period.snapshot
+    const conditions = snapshot?.employees?.find(e => e.id === employeeId)
+    if (!conditions || (!conditions.health && !conditions.pension)) continue
+    const salary = salaryRowFor(snapshot?.rows, employeeId)
+    if (!salary) continue
+    const leave = period.hours.find(h => h.employeeId === employeeId)?.vacationLeave
+    const paid = salary.items[0].quantity + (leave?.paidDays ?? 0)
+    if (paid !== cycleDays(conditions)) return undefined
+    days += paid
+    total += payrollContributionBase(salary.gross, conditions.contributionBase, leave)
+  }
+  // A single fortnight, or a month with unpaid days, is not a monthly IBC.
+  return days === 30 && Number.isFinite(total) && total > 0 ? cents(total) : undefined
+}
+
+export function vacationContributionBasis(
+  periods: Period[], current: Period, employee: Employee, start: string
+): VacationContributionBasis {
+  const existing = current.hours.find(h => h.employeeId === employee.id)?.vacationLeave
+  if (existing && existing.previousIbc > 0)
+    return { monthly: existing.previousIbc, source: 'saved' }
+  if (!employee.health && !employee.pension) return { monthly: 0, source: 'exempt' }
+
+  const month = start.slice(0, 7)
+  const earlier = periods.flatMap(period => {
+    if (period.id === current.id || period.start >= current.start) return []
+    const leave = period.hours.find(h => h.employeeId === employee.id)?.vacationLeave
+    return leave && leave.end < start && leave.previousIbc > 0 ? [leave] : []
+  })
+  const preceding = dayBefore(start)
+  const continuation = earlier.find(v => v.end === preceding)
+  if (continuation) return { monthly: continuation.previousIbc, source: 'saved' }
+
+  // A second leave in the same month uses the same reference month, unless the
+  // first leave itself continued a vacation that started in a previous month.
+  const priorMonthEnd = dayBefore(month + '-01')
+  const continuedFromPriorMonth = earlier.some(v => v.end === priorMonthEnd)
+  const sameMonth = earlier.find(v => v.start.slice(0, 7) === month &&
+    !(v.start === month + '-01' && continuedFromPriorMonth))
+  if (sameMonth) return { monthly: sameMonth.previousIbc, source: 'saved' }
+
+  const previous = closedMonthContributionBase(periods, employee.id, priorMonthEnd.slice(0, 7))
+  if (previous !== undefined) return { monthly: previous, source: 'previousPayroll' }
+  return { monthly: payrollContributionBase(employee.salary, employee.contributionBase), source: 'salary' }
 }
 
 // A payroll slip needs the employment conditions at closure. The live ledger remains on the ficha.

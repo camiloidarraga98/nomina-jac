@@ -197,6 +197,8 @@ Se eligen secciones por separado: Nómina, Agenda, Itinerarios, Alertas, Pases, 
 
 ## 4. Quincena, costos y comisión de Camilo
 
+Al liquidar vacaciones desde la quincena o la ficha del dependiente, JAC calcula la base de salud y pensión para los días de descanso. Usa la nómina cerrada del mes anterior al inicio del descanso. Si el historial del mes está incompleto, usa el salario y el porcentaje de base de aportes del corte. Al editar o continuar el mismo descanso conserva la base guardada. La vista previa muestra el valor y su origen en **Detalle de aportes**.
+
 La primera quincena abarca del 1 al 15; la segunda del 16 al último día del mes. Se conservan Shows, Novedades, Recorridos, Gastos, Horas y salarios y Liquidación, aunque la distribución nativa sea distinta. Personal, conceptos/reglas, correos y Archivo siguen disponibles desde Gestión/configuración.
 
 - En Novedades web, una nueva ficha comienza sin persona, concepto ni tratamiento elegidos, con cantidad y valor en cero. Las sugerencias de **Persona** aparecen al escribir nombre o apellido; se eligen con clic o teclado. Seleccionar un concepto guardado carga sus datos. **Valor por unidad** permite borrar el contenido y muestra los importes con separadores colombianos. Editar conserva los datos de la novedad.

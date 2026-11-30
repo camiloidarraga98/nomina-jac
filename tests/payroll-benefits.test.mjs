@@ -4,7 +4,7 @@ import { build } from 'esbuild'
 const built = await build({
   stdin: {
     contents:
-      "export * from './lib/payroll-workdays';export * from './lib/payroll-benefits';export * from './lib/payroll-benefits-page';export * from './lib/payroll-schema';export * from './lib/payroll-policy';export * from './lib/payroll';export * from './lib/payroll-seed';",
+      "export {vacationContributionBasis} from './lib/payroll-vacation';export * from './lib/payroll-workdays';export * from './lib/payroll-benefits';export * from './lib/payroll-benefits-page';export * from './lib/payroll-schema';export * from './lib/payroll-policy';export * from './lib/payroll';export * from './lib/payroll-seed';",
     resolveDir: process.cwd()
   },
   bundle: true,
@@ -13,6 +13,7 @@ const built = await build({
   write: false
 })
 const {
+  vacationContributionBasis,
   workingDays,
   benefitDays,
   benefitLine,
@@ -225,11 +226,12 @@ test('ficha HTTP, revisión sin escritura, guardado, retiro, pago y control de v
     paidDays: '8',
     businessDays: '7',
     monthlyBase: '1750905',
-    previousIbc: '1750905',
     basis: 'fixed',
     transportDays: ''
   }
-  assert.match(await (await call()).text(), /Dependiente de prueba/)
+  const fichaHtml = await (await call()).text()
+  assert.match(fichaHtml, /Dependiente de prueba/)
+  assert.doesNotMatch(fichaHtml, /name="previousIbc"/)
   assert.equal((await payrollBenefitsHttp(new Request(url), dispatch)).status, 401)
   assert.equal((await call({ action: 'preview', ...form }, { origin: 'https://other.invalid' })).status, 403)
   assert.match(
@@ -239,6 +241,7 @@ test('ficha HTTP, revisión sin escritura, guardado, retiro, pago y control de v
   assert.equal(writes, 0)
   assert.equal((await call({ action: 'saveLeave', ...form })).status, 303)
   assert.equal(data.periods[0].hours[0].days, 7)
+  assert.equal(data.periods[0].hours[0].vacationLeave.previousIbc, e.salary)
   assert.equal((await call({ action: 'saveLeave', ...form, version: '1' })).status, 409)
   assert.equal((await call({ action: 'remove', confirm: 'yes' })).status, 303)
   assert.equal(data.periods[0].hours[0].days, 15)
@@ -295,14 +298,19 @@ test('quincena con vacaciones desde nómina: selección discontinua, corte comer
   }
   assert.match(await (await call(null,'')).text(),/Distribuir días/)
   const dates = ['01','03','04','05','07','10','12','15'].map(d=>'2025-03-'+d)
-  const fields = {mode:'partial',rest:dates,previousIbc:1750905,monthlyBase:1750905,basis:'fixed',paidDays:8,ordinary:7,transportDays:7}
-  assert.match(await (await call({...fields,action:'preview'})).text(),/7 días laborados · 8 días de vacaciones pagados/)
+  const fields = {mode:'partial',rest:dates,monthlyBase:1750905,basis:'fixed',paidDays:8,ordinary:7,transportDays:7}
+  assert.doesNotMatch(await (await call()).text(),/name="previousIbc"/)
+  const preview = await (await call({...fields,action:'preview',previousIbc:'123456'})).text()
+  assert.match(preview,/7 días laborados · 8 días de vacaciones pagados/)
+  assert.match(preview,/Base mensual calculada con el salario y el porcentaje/)
+  assert.doesNotMatch(preview,/name="previousIbc"/)
   assert.equal(version,1)
   assert.equal((await call({...fields,action:'saveLeave',rest:[...dates, dates[0]]})).status,400)
   assert.equal((await call({...fields,action:'saveLeave',ordinary:12})).status,400)
   assert.equal((await call({...fields,action:'saveLeave',rest:[...dates,'2025-04-01']})).status,400)
-  assert.equal((await call({...fields,action:'saveLeave'})).status,200)
+  assert.equal((await call({...fields,action:'saveLeave',previousIbc:'123456'})).status,200)
   let h=state.periods[0].hours[0]
+  assert.equal(h.vacationLeave.previousIbc,1750905)
   assert.deepEqual(h.vacationLeave.dates,dates)
   assert.equal(h.vacationLeave.businessDays,6)
   assert.equal(h.vacations,466908)
@@ -331,4 +339,61 @@ test('quincena con vacaciones desde nómina: selección discontinua, corte comer
   assert.equal(state.periods[0].hours[0].vacationLeave.paidDays,8)
   state.periods[0].status='cerrada'
   assert.equal((await call({...fields,action:'saveLeave'})).status,409)
+})
+
+test('base de vacaciones según la nómina cerrada del mes anterior y las condiciones del corte', () => {
+  const {s, e, p} = fixture()
+  Object.assign(e, {salary: 2000000, contributionBase: 0.75, category: 'administracion', fixedService: 500000, nonSalary: 250000})
+  const first = newPeriod('2025-02-01', '2025-02-15'), last = newPeriod('2025-02-16', '2025-02-28')
+  s.periods.push(first, last)
+  first.movements = [{id:'prima-salarial', employeeId:e.id, concept:'Comisión salarial', kind:'salarial', quantity:1, amount:200000, note:''}]
+  function close(period) {
+    period.status = 'abierta'
+    period.snapshot = {...calculate(s, period), employees:structuredClone(s.employees)}
+    period.status = 'cerrada'
+  }
+  const reference = () => vacationContributionBasis(s.periods, p, e, p.start)
+  close(first)
+  assert.deepEqual(reference(), {monthly:1500000, source:'salary'})
+  close(last)
+  e.salary = 2800000
+  assert.deepEqual(reference(), {monthly:1650000, source:'previousPayroll'})
+  // A previous vacation contributes at its frozen IBC, even with a different contract percentage.
+  const archived = first.snapshot.employees.find(person => person.id === e.id)
+  e.salary = archived.salary
+  first.movements = []
+  first.hours = [leave(e.id, {start:first.start, end:'2025-02-08', monthlyBase:2000000, previousIbc:2400000})]
+  close(first)
+  assert.deepEqual(reference(), {monthly:1740000, source:'previousPayroll'})
+  e.salary = 2800000
+  // One closed fortnight, even with variable pay, cannot stand in for the full month.
+  last.status = 'abierta'
+  assert.deepEqual(reference(), {monthly:2100000, source:'salary'})
+  // Monthly employees have a single 30-day payment. Older closed records can lack a snapshot.
+  e.cycle = 'mensual'
+  e.monthlyHalf = 2
+  close(last)
+  delete first.snapshot
+  assert.deepEqual(reference(), {monthly:2100000, source:'previousPayroll'})
+  last.hours = [{employeeId:e.id, counts:Array(7).fill(0), days:10, vacations:0, note:''}]
+  close(last)
+  assert.deepEqual(reference(), {monthly:2100000, source:'salary'})
+  e.health = e.pension = false
+  assert.deepEqual(reference(), {monthly:0, source:'exempt'})
+})
+
+test('editar y continuar vacaciones conserva la base, sin arrastrar la de otro empleado o mes', () => {
+  const {s,e,p} = fixture()
+  const feb = newPeriod('2025-02-16','2025-02-28'), second = newPeriod('2025-03-16','2025-03-31')
+  feb.hours = [leave(e.id,{start:'2025-02-24',end:'2025-02-28',previousIbc:2100000})]
+  p.hours = [leave(e.id,{start:p.start,end:'2025-03-08',previousIbc:2100000})]
+  s.periods.push(feb,second)
+  assert.deepEqual(vacationContributionBasis(s.periods,p,e,'2025-03-03'), {monthly:2100000, source:'saved'})
+  assert.equal(vacationContributionBasis(s.periods,second,e,'2025-03-17').monthly, e.salary)
+  p.hours[0].vacationLeave.start='2025-03-03'
+  assert.deepEqual(vacationContributionBasis(s.periods,second,e,'2025-03-17'), {monthly:2100000, source:'saved'})
+  p.hours=[]
+  assert.deepEqual(vacationContributionBasis(s.periods,p,e,p.start), {monthly:2100000, source:'saved'})
+  feb.hours[0].employeeId='otro'
+  assert.deepEqual(vacationContributionBasis(s.periods,p,e,p.start), {monthly:e.salary, source:'salary'})
 })
