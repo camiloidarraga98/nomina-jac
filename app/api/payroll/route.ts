@@ -1,3 +1,4 @@
+import {payrollSlipEmployees} from '@/lib/payroll-vacation';
 import {importCrmPeriods,crmLinkIssue,crmPayrollGuard} from '@/lib/crm-payroll';
 import {waitUntil} from 'cloudflare:workers';
 import {planMail} from '@/lib/payroll-mail-core';
@@ -41,7 +42,7 @@ export async function POST(req:Request){
    if(!can(user,p.ownerOnly?'modifyClosed':'close'))return reply({error:p.ownerOnly?'No tienes permiso para modificar cierres de quincena.':'No tienes permiso para cerrar quincenas.'},403);
    p.movements=normalizeRehearsalMovements(p).movements;
    const issues=closeIssues(current.data,p);if(issues.length)return reply({error:issues.join(' ')},400);
-   p.snapshot={...calculate(current.data,p),employees:structuredClone(p.calculationBase?.employees||current.data.employees),closedAt:new Date().toISOString(),closedBy:user.email};p.status='cerrada';
+   p.snapshot={...calculate(current.data,p),employees:payrollSlipEmployees(p.calculationBase?.employees||current.data.employees),closedAt:new Date().toISOString(),closedBy:user.email};p.status='cerrada';
    // The closure and its outbox share the same guarded transaction. A failed
    // or repeated closure cannot leave emails queued for an unsaved snapshot.
    const plan=planMail(p,current.data.employees);

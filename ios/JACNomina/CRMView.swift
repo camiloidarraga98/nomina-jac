@@ -434,7 +434,7 @@ struct CRMShowView:View {
             #if os(iOS)
             .sheet(isPresented:$siigoOpen) {
                 if let user=store.overview?.user, user.hasSection(.crm), !crm.denied, !store.isOffline {
-                    NavigationStack { SiigoShowDocuments(client:store.client,administrator:user.id,show:id)
+                    NavigationStack { PayrollPortalView(client:store.client, userID:user.id, destination:.siigo(show:id))
                         .id(user.id + id).navigationTitle("Documentos Siigo").navigationBarTitleDisplayMode(.inline)
                         .toolbar { ToolbarItem(placement:.cancellationAction) { Button("Cerrar") { siigoOpen=false } } } }
                 } else { ContentUnavailableView("Acceso a Siigo no disponible", systemImage:"lock") }
@@ -480,12 +480,34 @@ private struct CRMShowNavigationTitle: ViewModifier {
     }
 }
 #if os(iOS)
-private struct SiigoShowDocuments: UIViewRepresentable {
-    let client: PayrollClient
-    let administrator: String
-    let show: String
+enum PayrollPortalDestination {
+    case siigo(show: String)
+    case benefits(employee: String, period: String?)
 
-    func makeCoordinator() -> Coordinator { Coordinator(client:client, administrator:administrator) }
+    var section: JACSection {
+        switch self { case .siigo: return .crm; case .benefits: return .payroll }
+    }
+    var path: String {
+        switch self { case .siigo: return "/crm/siigo"; case .benefits: return "/nomina/prestaciones" }
+    }
+    func url(at base: URL) -> URL {
+        var items: [URLQueryItem]
+        switch self {
+        case .siigo(let show):
+            items = [URLQueryItem(name: "show", value: show)]
+        case .benefits(let employee, let period):
+            items = [URLQueryItem(name: "empleado", value: employee)]
+            if let period { items.append(URLQueryItem(name: "periodo", value: period)) }
+        }
+        return base.appendingPathComponent(String(path.dropFirst())).appending(queryItems:items)
+    }
+}
+struct PayrollPortalView: UIViewRepresentable {
+    let client: PayrollClient
+    let userID: String
+    let destination: PayrollPortalDestination
+
+    func makeCoordinator() -> Coordinator { Coordinator(client:client, userID:userID, destination:destination) }
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
@@ -496,11 +518,11 @@ private struct SiigoShowDocuments: UIViewRepresentable {
         Task { @MainActor [weak web] in
             guard let web else { return }
             do {
-                let cookie = try client.siigoSessionCookie(for:administrator)
+                let cookie = try client.portalSessionCookie(for:userID, section:destination.section)
                 coordinator.session = cookie
                 await config.websiteDataStore.httpCookieStore.setCookie(cookie)
                 guard coordinator.isCurrent else { throw APIError.unauthorized }
-                let url = client.baseURL.appendingPathComponent("crm/siigo").appending(queryItems:[URLQueryItem(name:"show",value:show)])
+                let url = destination.url(at:client.baseURL)
                 web.load(URLRequest(url:url, cachePolicy:.reloadIgnoringLocalCacheData))
             } catch { coordinator.showError(web) }
         }
@@ -516,18 +538,19 @@ private struct SiigoShowDocuments: UIViewRepresentable {
     }
     @MainActor final class Coordinator: NSObject, WKNavigationDelegate {
         let client:PayrollClient
-        let administrator:String
+        let userID:String
+        let destination:PayrollPortalDestination
         var session:HTTPCookie?
         var active=true
-        init(client:PayrollClient,administrator:String) { self.client=client; self.administrator=administrator }
+        init(client:PayrollClient,userID:String,destination:PayrollPortalDestination) { self.client=client; self.userID=userID; self.destination=destination }
         var isCurrent:Bool {
-            guard active,let session,let cookie=try? client.siigoSessionCookie(for:administrator) else { return false }
+            guard active,let session,let cookie=try? client.portalSessionCookie(for:userID, section:destination.section) else { return false }
             return session.value == cookie.value
         }
         func showError(_ web: WKWebView) {
             guard active else { return }
             let message=UILabel()
-            message.text="No se pudo abrir Siigo. Comprueba la conexión y vuelve a abrir la ficha con tu cuenta de JAC."
+            message.text="No se pudo abrir la ficha. Comprueba la conexión y vuelve a abrir la ficha con tu cuenta de JAC."
             message.numberOfLines=0;message.textAlignment = .center;message.textColor = .secondaryLabel
             message.backgroundColor = .systemBackground;message.translatesAutoresizingMaskIntoConstraints=false
             web.addSubview(message)
@@ -536,7 +559,7 @@ private struct SiigoShowDocuments: UIViewRepresentable {
         func webView(_ web:WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler:@escaping (WKNavigationActionPolicy)->Void) {
             guard isCurrent, action.targetFrame?.isMainFrame == true, let url=action.request.url,
                   url.scheme == "https",url.host == client.baseURL.host,url.port == client.baseURL.port,
-                  url.path == "/crm/siigo" else {
+                  url.path == destination.path else {
                 if action.request.url?.path == "/acceso" || !isCurrent { showError(web) }
                 decisionHandler(.cancel);return
             }

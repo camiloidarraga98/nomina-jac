@@ -1,8 +1,10 @@
+import type {BenefitProfile} from './payroll-benefits';
+import {payrollContributionBase,vacationItem,vacationIssue,type VacationLeave} from './payroll-vacation';
 import {canReceiveRoutePay} from './payroll-routes';
 export type Category='musicos'|'tecnica'|'conductores'|'administracion'|'comision';
 export const categoryNames:Record<Category,string>={musicos:'Músicos',tecnica:'Técnica',conductores:'Conductores',administracion:'Dependientes',comision:'Comisiones y otros'};
 export const hourNames=['Recargo nocturno','Recargo dominical diurno','Recargo dominical nocturno','Extra diurna','Extra nocturna','Extra dominical diurna','Extra dominical nocturna'];
-export type Employee={id:string;name:string;document:string;role:string;category:Category;active:boolean;showRate:number;kmRate:number;fixedService:number;withholding:number;ica:number;salary:number;transport:number;pension:boolean;health:boolean;cycle:'quincenal'|'mensual';monthlyHalf:1|2;nonSalary:number;contributionBase:number;incomeTax:number;solidarity:number;deleted?:boolean;email?:string};
+export type Employee={id:string;name:string;document:string;role:string;category:Category;active:boolean;showRate:number;kmRate:number;fixedService:number;withholding:number;ica:number;salary:number;transport:number;pension:boolean;health:boolean;cycle:'quincenal'|'mensual';monthlyHalf:1|2;nonSalary:number;contributionBase:number;incomeTax:number;solidarity:number;benefits?:BenefitProfile;deleted?:boolean;email?:string};
 export type Concept={id:string;name:string;amount:number;kind:'servicio'|'reintegro'|'salarial'|'descuento'};
 export type Show={id:string;date:string;name:string;sale:number;promotional?:boolean;halfPay?:boolean;crmShowId?:string;crmVersion?:number;participants:{employeeId:string;amount:number}[]};
 export const showHonorarium=(show:Pick<Show,'promotional'|'halfPay'>,base:number)=>show.promotional===true&&show.halfPay===true ? round(base*.5) : base;
@@ -12,7 +14,7 @@ export type ShowExpense={id:string;showId:string;date:string;category:keyof type
 export type CommissionShow={id:string;name:string;date:string;promotional:boolean;sale:number;musicians:number;technical:number;drivers:number;expenses:number;cost:number;deductible:number};
 export type CamiloCommission={rate:number;sales:number;costs:number;promotionalCosts:number;balance:number;base:number;amount:number|null;shows:CommissionShow[];issues:string[];unlinkedKilometers:number};
 export type Movement={id:string;employeeId:string;concept:string;kind:Concept['kind'];quantity:number;amount:number;note:string};
-export type Hours={employeeId:string;counts:number[];days:number;vacations:number;note:string};
+export type Hours={employeeId:string;counts:number[];days:number;vacations:number;vacationLeave?:VacationLeave|null;note:string};
 export type LegacyRoute={id:string;employeeId:string;date:string;name:string;km:number;rate:number};
 export type ShowRoute={id:string;showId:string;date:string;name:string;km:number;drivers:{employeeId:string;rate:number}[]};
 export type ExtraRoute={id:string;kind:'extra';date:string;name:string;km:number;drivers:{employeeId:string;rate:number}[]};
@@ -92,10 +94,11 @@ export function calculate(state:PayrollState,p:Period):Omit<Snapshot,'closedAt'|
    const items:Item[]=[{concept:`Salario (${days} días)`,quantity:days,rate:round(e.salary/30),amount:round(e.salary*days/30),kind:'ingreso'}];
    const hourRate=e.salary/state.settings.hourDivisor;
    (h?.counts??Array(7).fill(0)).forEach((n,i)=>{if(n>0)items.push({concept:hourNames[i],quantity:n,rate:round(hourRate*state.settings.hourFactors[i]),amount:round(hourRate*state.settings.hourFactors[i]*n),kind:'ingreso'});});
-   if(h?.vacations)items.push({concept:'Vacaciones',quantity:1,rate:h.vacations,amount:h.vacations,kind:'ingreso'});
+   if(h&&(h.vacationLeave||h.vacations))items.push(vacationItem(h));
    for(const m of moves.filter(m=>m.kind==='salarial'))items.push({concept:m.concept+(m.note?' · '+m.note:''),quantity:m.quantity,rate:m.amount,amount:round(m.quantity*m.amount),kind:'ingreso'});
-   const taxable=round(items.reduce((v,x)=>v+x.amount,0)*e.contributionBase);
-   if(e.transport>0)items.push({concept:'Auxilio de transporte',quantity:days,rate:round(e.transport/30),amount:round(e.transport*days/30),kind:'reintegro'});
+   const taxable=payrollContributionBase(items.reduce((v,x)=>v+x.amount,0),e.contributionBase,h?.vacationLeave);
+   const transportDays=h?.vacationLeave?.transportDays??days;
+   if(e.transport>0&&(!h?.vacationLeave||transportDays>0))items.push({concept:'Auxilio de transporte',quantity:transportDays,rate:round(e.transport/30),amount:round(e.transport*transportDays/30),kind:'reintegro'});
    if(e.nonSalary>0)items.push({concept:'Movilización no salarial',quantity:1,rate:e.nonSalary,amount:e.nonSalary,kind:'reintegro'});
    if(e.health)items.push({concept:'EPS (4%)',quantity:1,rate:round(taxable*0.04),amount:round(taxable*0.04),kind:'deduccion'});
    if(e.pension)items.push({concept:'AFP (4%)',quantity:1,rate:round(taxable*0.04),amount:round(taxable*0.04),kind:'deduccion'});
@@ -118,5 +121,6 @@ export function closeIssues(state:PayrollState,p:Period):string[]{
  for(const r of p.routes)for(const d of routeDrivers(r))if(!valid(d.employeeId))issues.push(`El recorrido ${r.name} contiene una persona excluida o inactiva.`);
  for(const m of p.movements){const rehearsalIssue=rehearsalPaymentIssue(m,state.employees.find(e=>e.id===m.employeeId));if(rehearsalIssue)issues.push(rehearsalIssue);if(!valid(m.employeeId))issues.push(`La novedad ${m.concept} corresponde a una persona excluida o inactiva.`);if(m.kind==='salarial'&&!result.rows.some(r=>r.employeeId===m.employeeId&&r.category==='administracion'))issues.push(`La novedad salarial ${m.concept} no tiene un salario en este corte.`);if(!result.rows.some(r=>r.employeeId===m.employeeId))issues.push(`La novedad ${m.concept} no está incluida en un pago. Revisa la frecuencia de la persona.`);}
  for(const h of p.hours)if((h.counts.some(n=>n>0)||h.vacations>0)&&!result.rows.some(r=>r.employeeId===h.employeeId&&r.category==='administracion'))issues.push('Hay horas o vacaciones de una persona fuera de este corte.');
+ for(const h of p.hours){const issue=vacationIssue(h,state.employees.find(e=>e.id===h.employeeId),p);if(issue)issues.push(issue);}
  return [...new Set(issues)];
 }

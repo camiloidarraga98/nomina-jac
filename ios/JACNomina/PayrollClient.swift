@@ -341,9 +341,9 @@ final class PayrollClient: ObservableObject {
     }
     func hasSession() throws -> Bool { try checkedToken() != nil }
     #if os(iOS)
-    func siigoSessionCookie(for administrator: String) throws -> HTTPCookie {
+    func portalSessionCookie(for userID: String, section: JACSection) throws -> HTTPCookie {
         guard !isAttendancePilot, baseURL.scheme == "https", let token = try checkedToken(),
-              permissionUser?.id == administrator, permissionUser?.hasSection(.crm) == true,
+              permissionUser?.id == userID, permissionUser?.hasSection(section) == true,
               token.range(of: "^[A-Za-z0-9_-]{43}$", options: .regularExpression) != nil,
               let cookie = HTTPCookie.cookies(withResponseHeaderFields: [
                 "Set-Cookie": "\(cookieName)=\(token); Path=/; Secure; HttpOnly; SameSite=Lax"

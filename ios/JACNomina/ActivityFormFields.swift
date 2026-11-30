@@ -81,8 +81,13 @@ struct HoursFields: View {
     var body: some View {
         Section {
             Text(session.detail?.employeeName(record["employeeId"].text) ?? "Dependiente").font(.headline)
-            RecordNumberField(title: "Días trabajados", record: $record, key: "days")
-            RecordNumberField(title: "Vacaciones (COP)", record: $record, key: "vacations")
+            if record["vacationLeave"].isNull {
+                RecordNumberField(title: "Días trabajados", record: $record, key: "days")
+                if record["vacations"].number > 0 { RecordNumberField(title: "Vacaciones (valor manual anterior)", record: $record, key: "vacations") }
+            } else {
+                LabeledContent("Días ordinarios", value:PayrollFormat.number(record["days"].number))
+                LabeledContent("Días remunerados de vacaciones", value:PayrollFormat.number(record["vacationLeave"]["paidDays"].number))
+            }
             RecordTextField(title: "Nota", record: $record, key: "note", multiline: true)
         }
         Section("Horas del corte") { ForEach(Array(PayrollFormat.hourNames.enumerated()), id: \.offset) { ArrayNumberField(title: $0.element, record: $record, key: "counts", index: $0.offset) } }

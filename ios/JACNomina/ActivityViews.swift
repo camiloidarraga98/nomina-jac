@@ -124,6 +124,7 @@ struct ActivityView: View {
         ForEach(people) { employee in
             let record = d.record["hours"].elements.first { $0["employeeId"].text == employee.id }
             Section(employee.name) {
+                BenefitProfileLink(employee:employee.id, period:d.period.id)
                 AmountRow(title: "Salario mensual", value: employee.salary)
                 LabeledContent("Frecuencia", value: employee.cycle == "mensual" ? "Mensual" : "Quincenal")
                 if let record {

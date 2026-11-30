@@ -61,6 +61,9 @@ struct EmployeeDetailView: View {
         List {
             if store.hasOperationStatus { OperationStatusSection() }
             EmployeeConditionsSection(record: record)
+            if record["salary"].number > 0 && !record["deleted"].flag {
+                Section("Dependientes") { BenefitProfileLink(employee:employeeID, period:nil) }
+            }
             if user.can("staff") {
                 Section("Acciones") {
                     if record["deleted"].flag {
@@ -105,6 +108,29 @@ struct EmployeeConditionsSection: View {
             LabeledContent("Base de aportes", value: PayrollFormat.number(record["contributionBase"].number * 100) + " %")
             AmountRow(title: "Retención de nómina", value: record["incomeTax"].number); AmountRow(title: "Solidaridad", value: record["solidarity"].number)
             LabeledContent("EPS", value: record["health"].flag ? "Sí" : "No"); LabeledContent("AFP", value: record["pension"].flag ? "Sí" : "No")
+        }
+    }
+}
+
+struct BenefitProfileLink: View {
+    @EnvironmentObject private var store: PayrollStore
+    let employee: String
+    let period: String?
+
+    var body: some View {
+        if let user = store.overview?.user, user.hasSection(.payroll) {
+            #if os(iOS)
+            NavigationLink {
+                PayrollPortalView(client:store.client, userID:user.id, destination:.benefits(employee:employee, period:period))
+                    .id(user.id + employee + (period ?? ""))
+                    .navigationTitle("Ficha laboral").jacInlineTitle()
+                    .onDisappear { Task { try? await store.refresh() } }
+            } label: { Label("Prestaciones y vacaciones", systemImage:"calendar.badge.clock") }
+            .disabled(store.isOffline)
+            #else
+            let items = [URLQueryItem(name:"empleado", value:employee)] + (period.map { [URLQueryItem(name:"periodo", value:$0)] } ?? [])
+            Link("Prestaciones y vacaciones", destination:store.client.baseURL.appendingPathComponent("nomina/prestaciones").appending(queryItems:items))
+            #endif
         }
     }
 }
