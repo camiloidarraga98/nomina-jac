@@ -1,8 +1,16 @@
-# Carpetas compartidas sin cuenta
+# Enlaces de Fotografía
 
 Camilo pidió enlaces para compartir una carpeta con cualquier persona, sin usuario/contraseña, visibles en web y dentro de la app instalada. Generar no envía mensajes automáticamente: la persona elige dónde compartir/copiar el enlace.
 
-## Flujo
+## Compartir una foto desde la web
+
+En **Fotografía**, abre **Opciones → Compartir foto** en la miniatura, o **Compartir foto** en el visor. Elige 7, 30 o 90 días y pulsa **Crear enlace → Copiar enlace**. Desde ese mismo panel puedes revocar un enlace.
+
+Al abrir `/foto/<token>`, el destinatario descarga directamente esa foto con su nombre, formato y resolución almacenados. Para conservar la resolución de cámara al subir nuevas fotos, elige **Sin compresión**. Los usuarios con permisos de Fotografía y subida pueden gestionar enlaces individuales. El token queda vinculado al original y las miniaturas posteriores conservan la validez del enlace.
+
+Los enlaces de foto se guardan en `jac_media_photo_shares` con la migración `0050_media_photo_shares.sql`. La descarga revalida el enlace, el permiso de su creador, el original y la conexión privada de almacenamiento.
+
+## Compartir una carpeta
 
 En iPhone/iPad: menú de carpeta → Compartir carpeta. En web: icono de flecha para compartir de cada carpeta, con etiqueta accesible. Las acciones tienen ancho fijo y las tarjetas reservan espacio para el nombre. El panel usa un fondo blanco opaco, controles sólidos y centrado compatible con los portales de Radix y las traslaciones de Tailwind. Usuarios con Fotografía y subida vigentes pueden crear, consultar y revocar enlaces de esa carpeta. La raíz completa no se puede compartir. Vencimiento elegible de7,30 o90días; predeterminado30. La hoja informa que cualquier poseedor del enlace puede ver y descargar la carpeta y sus subcarpetas. No se crean cuentas de invitados ni se conceden permisos de JAC.
 

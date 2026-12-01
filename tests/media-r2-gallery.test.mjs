@@ -21,7 +21,7 @@ class Query {
 }
 globalThis.__r2Fixture={DB:{prepare:text=>new Query(text),batch:async queries=>{sql.exec('BEGIN');try{const out=queries.map(q=>q.execute());sql.exec('COMMIT');return out;}catch(e){sql.exec('ROLLBACK');throw e;}}},PAYROLL_AUTH_KEY:'separate-r2-fixture-auth-key-2026',PAYROLL_MAIL_KEY:Buffer.alloc(32,9).toString('base64url')};
 globalThis.__r2Headers=new Headers();
-const bundled=await build({stdin:{contents:"export * from './lib/media-r2';export * from './lib/media-r2-gallery';export * from './lib/media-r2-s3';export * from './lib/media-upload-client';export * from './lib/media-drive';export * from './lib/payroll-auth-store';export * from './lib/payroll-auth-crypto';export {decryptMail} from './lib/payroll-mail-core';export * as api from './app/api/media/storage/route';export * as gallery from './app/api/media/route';export * as files from './app/api/media/file/route';export * as offline from './app/api/media/offline/route';export * as uploads from './app/api/media/upload/route';export * as playback from './app/api/media/playback/route';export {processMediaPresentations} from './lib/media-stream';export * as shares from './app/api/media/shares/route';export * as shared from './app/api/media/shared/route';",resolveDir:process.cwd()},bundle:true,platform:'node',format:'esm',write:false,plugins:[{name:'r2-fixtures',setup(b){b.onResolve({filter:/^(cloudflare:workers|next\/headers)$/},a=>({path:a.path,namespace:'fixture'}));b.onLoad({filter:/.*/,namespace:'fixture'},a=>({contents:a.path==='cloudflare:workers'?'export const env=globalThis.__r2Fixture;export const waitUntil=p=>{globalThis.__r2Background.push(p);};':'export const headers=async()=>globalThis.__r2Headers;',loader:'js'}));}}]});
+const bundled=await build({stdin:{contents:"export * from './lib/media-r2';export * from './lib/media-r2-gallery';export * from './lib/media-r2-s3';export * from './lib/media-upload-client';export * from './lib/media-drive';export * from './lib/payroll-auth-store';export * from './lib/payroll-auth-crypto';export {decryptMail} from './lib/payroll-mail-core';export * as api from './app/api/media/storage/route';export * as gallery from './app/api/media/route';export * as files from './app/api/media/file/route';export * as offline from './app/api/media/offline/route';export * as uploads from './app/api/media/upload/route';export * as playback from './app/api/media/playback/route';export {processMediaPresentations} from './lib/media-stream';export * from './lib/media-photo-shares';export * as shares from './app/api/media/shares/route';export * as shared from './app/api/media/shared/route';",resolveDir:process.cwd()},bundle:true,platform:'node',format:'esm',write:false,plugins:[{name:'r2-fixtures',setup(b){b.onResolve({filter:/^(cloudflare:workers|next\/headers)$/},a=>({path:a.path,namespace:'fixture'}));b.onLoad({filter:/.*/,namespace:'fixture'},a=>({contents:a.path==='cloudflare:workers'?'export const env=globalThis.__r2Fixture;export const waitUntil=p=>{globalThis.__r2Background.push(p);};':'export const headers=async()=>globalThis.__r2Headers;',loader:'js'}));}}]});
 const dir=await mkdtemp(resolve('work/r2-fixture-')),file=dir+'/fixture.mjs';await writeFile(file,bundled.outputFiles[0].contents);const m=await import(pathToFileURL(file).href);await rm(dir,{recursive:true});
 const ownerID=await m.bootstrapOwner('independent-new-gallery-owner','fixture'),photographer=crypto.randomUUID(),anderson=crypto.randomUUID(),stamp=new Date().toISOString();
 sql.prepare('INSERT INTO payroll_users(id,username,email,name,password_hash,permissions,media_only,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)').run(photographer,'new-photo','photo@example.invalid','Fotógrafo ficticio','fixture','[]',1,stamp,stamp);
@@ -33,7 +33,7 @@ let streamCalls,streamVideos,streamReady,streamHook;globalThis.__r2Background=[]
 beforeEach(async()=>{
  globalThis.__r2Background=[];delete globalThis.__r2Fixture.IMAGES;
  globalThis.__r2Fixture.JAC_STREAM_API_TOKEN='fixture-stream-only';streamCalls=[];streamVideos=new Map();streamReady=true;streamHook=undefined;
- beforeQuery=undefined;hook=undefined;loseComplete=false;loseDelete=false;calls=[];objects=new Map();multiparts=new Map();sql.exec('DELETE FROM jac_media_folder_shares;DELETE FROM jac_media_r2_entries;DELETE FROM jac_media_operations;DELETE FROM jac_media_r2_connection;UPDATE payroll_users SET active=1');sql.prepare('UPDATE payroll_users SET section_access=NULL WHERE id IN (?,?)').run(photographer,anderson);token=await m.makeSession(ownerID);photoToken=await m.makeSession(photographer);
+ beforeQuery=undefined;hook=undefined;loseComplete=false;loseDelete=false;calls=[];objects=new Map();multiparts=new Map();sql.exec('DELETE FROM jac_media_photo_shares;DELETE FROM jac_media_folder_shares;DELETE FROM jac_media_r2_entries;DELETE FROM jac_media_operations;DELETE FROM jac_media_r2_connection;UPDATE payroll_users SET active=1');sql.prepare('UPDATE payroll_users SET section_access=NULL WHERE id IN (?,?)').run(photographer,anderson);token=await m.makeSession(ownerID);photoToken=await m.makeSession(photographer);
  sql.prepare("INSERT OR REPLACE INTO jac_media_connection(id,credentials,email,version,updated_at) VALUES('jac','previous-photo-drive','jacmusicestudios@gmail.com',7,?)").run(stamp);
  globalThis.fetch=async(request,options={})=>{
   const r=request instanceof Request?request:new Request(request,options),url=new URL(r.url);
@@ -689,4 +689,81 @@ test('concurrent preview readers receive a bounded preparing state while the res
   for(let i=0;i<8;i++){t.mock.timers.tick(750);await new Promise(resolve=>setImmediate(resolve));}
   const response=await second;assert.equal(response.status,503);assert.equal((await response.json()).code,'preview_preparing');assert.equal(response.headers.get('Retry-After'),'1');assert.equal(globalThis.__r2Background.length,1);
  }finally{beforeQuery=undefined;release({response:()=>new Response(sizedJPEG(2400))});if(first)assert.equal((await first).status,200);t.mock.timers.reset();}
+});
+
+const photoManage=(input,session=photoToken,headers={})=>m.mediaPhotoShareHttp(req('/api/media/photo-shares',input,session,'POST',headers));
+const photoDownload=(url,options={})=>m.mediaPhotoShareHttp(new Request(origin+url,options));
+async function singlePhotoFixture(){
+ const existing=await sharedFixture(),photoId='r2_'+existing.upload.data.id;
+ const revision=sql.prepare('SELECT modified_at FROM jac_media_r2_entries WHERE id=?').get(photoId).modified_at;
+ const command={action:'create',id:crypto.randomUUID(),photoId,revision,days:30};
+ const response=await photoManage(command);
+ assert.equal(response.status,200,await response.clone().text());
+ return {...existing,command,photoLink:(await response.json()).link};
+}
+
+test('one photo link downloads only its exact original anonymously, with ranges, name and type',async()=>{
+ const {photoLink,command,token:folderToken}=await singlePhotoFixture();
+ const thumb=jpeg.slice();thumb[10]=12;
+ const uploadID=command.photoId.slice(3);
+ assert.equal((await m.uploads.PUT(req('/api/media/upload?thumbnail=1&id='+uploadID,thumb,photoToken,'PUT',{'Content-Type':'image/jpeg'}))).status,200);
+ const sibling=await start(jpeg,await folder());assert.equal((await send(sibling)).status,200);
+ const capability=photoLink.url.split('/').at(-1);assert.match(photoLink.url,/^\/foto\/[A-Za-z0-9_-]{43}$/);
+ assert.ok(!JSON.stringify(sql.prepare('SELECT * FROM jac_media_photo_shares').get()).includes(capability));
+ const before=calls.length,head=await photoDownload(photoLink.url,{method:'HEAD'});
+ assert.equal(head.status,200);assert.equal(await head.text(),'');assert.equal(Number(head.headers.get('content-length')),jpeg.length);assert.equal(calls.length,before);
+ const r=await photoDownload(photoLink.url+'?id=r2_'+sibling.data.id+'&thumbnail=1&preview=1');
+ assert.equal(r.status,200);assert.deepEqual(new Uint8Array(await r.arrayBuffer()),jpeg);
+ assert.equal(calls.at(-1).url.pathname,'/jac-fotografia/originals/'+uploadID);
+ assert.match(r.headers.get('content-disposition'),/^attachment;.*filename\*=UTF-8''/);
+ const saved=sql.prepare('SELECT name FROM jac_media_r2_entries WHERE id=?').get(command.photoId);
+ assert.equal(decodeURIComponent(r.headers.get('content-disposition').split("''")[1]),saved.name);
+ assert.equal(r.headers.get('content-type'),'image/jpeg');assert.match(r.headers.get('cache-control'),/no-store/);
+ const partial=await photoDownload(photoLink.url,{headers:{Range:'bytes=1-4'}});assert.equal(partial.status,206);assert.deepEqual(new Uint8Array(await partial.arrayBuffer()),jpeg.slice(1,5));
+ assert.equal((await publicRead(capability)).status,410);assert.equal((await photoDownload('/foto/'+folderToken)).status,410);
+ assert.equal((await photoDownload(photoLink.url,{method:'POST'})).status,405);
+});
+test('photo share creation retries, managing permissions and revocation are scoped to the selected revision',async()=>{
+ const {photoLink,command,parent}=await singlePhotoFixture();
+ const results=await Promise.all([photoManage(command),photoManage(command)]);for(const r of results)assert.deepEqual((await r.json()).link,photoLink);
+ const list=()=>m.mediaPhotoShareHttp(req('/api/media/photo-shares?'+new URLSearchParams({photoId:command.photoId,revision:command.revision}),undefined,photoToken,'GET'));
+ assert.deepEqual((await (await list()).json()).links,[photoLink]);assert.equal((await photoManage({...command,days:7})).status,409);
+ assert.equal((await photoManage(command,'')).status,401);assert.equal((await photoManage(command,photoToken,{origin:'https://outside.invalid'})).status,403);
+ assert.equal((await photoManage({...command,photoId:parent})).status,403);
+ const video=await start(new Uint8Array([0,0,0,16,102,116,121,112,0,0,0,0,0,0,0,0]),parent,crypto.randomUUID(),'video/mp4');assert.equal((await send(video)).status,200);
+ assert.equal((await photoManage({...command,photoId:'r2_'+video.data.id})).status,400);
+ assert.equal((await photoManage({...command,revision:'anterior'})).status,409);
+ sql.prepare("UPDATE payroll_users SET section_access='[\"media\"]' WHERE id=?").run(photographer);
+ assert.equal((await photoDownload(photoLink.url)).status,410);assert.equal((await list()).status,403);
+ sql.prepare('UPDATE payroll_users SET section_access=NULL WHERE id=?').run(photographer);
+ assert.equal((await photoManage({...command,action:'revoke'})).status,200);assert.equal((await photoDownload(photoLink.url)).status,410);
+ assert.deepEqual((await (await list()).json()).links,[]);assert.equal((await photoManage(command)).status,409);
+});
+test('expired or replaced photographs, pending folder removal and revocation during download return no image',async()=>{
+ const {photoLink,command,parent}=await singlePhotoFixture();
+ sql.prepare("UPDATE jac_media_photo_shares SET expires_at='2000-01-01' WHERE id=?").run(command.id);
+ assert.equal((await photoDownload(photoLink.url)).status,410);
+ sql.prepare('UPDATE jac_media_photo_shares SET expires_at=? WHERE id=?').run(photoLink.expiresAt,command.id);
+ const saved=sql.prepare("SELECT payload_hash FROM jac_media_r2_entries WHERE id=?").get(command.photoId);
+ sql.prepare("UPDATE jac_media_r2_entries SET payload_hash='reemplazado' WHERE id=?").run(command.photoId);
+ assert.equal((await photoDownload(photoLink.url)).status,410);
+ sql.prepare('UPDATE jac_media_r2_entries SET payload_hash=? WHERE id=?').run(saved.payload_hash,command.photoId);
+ sql.prepare("INSERT INTO jac_media_operations(id,actor_id,parent_id,payload_hash,kind,name,mime_type,connection_version,created_at,expires_at) VALUES(?,?,?,'test','r2-delete-folder','Carpeta de prueba','application/vnd.google-apps.folder',2,'test','test')").run('r2-delete:'+parent,photographer,parent);
+ assert.equal((await photoDownload(photoLink.url)).status,410);assert.equal((await photoDownload(photoLink.url,{method:'HEAD'})).status,410);
+ sql.prepare('DELETE FROM jac_media_operations WHERE id=?').run('r2-delete:'+parent);
+ hook=request=>{if(request.method==='GET'){sql.prepare("UPDATE jac_media_photo_shares SET revoked_at='retirado' WHERE id=?").run(command.id);hook=undefined;}};
+ const r=await photoDownload(photoLink.url);assert.equal(r.status,410);assert.match(r.headers.get('content-type'),/^text\/plain/);
+});
+
+test('public downloads recheck the creator role and kiosk sessions cannot manage photo links',async()=>{
+ const {command,photoLink}=await singlePhotoFixture();
+ assert.equal((await photoManage(command,photoToken,{'x-jac-kiosk-token':'test'})).status,401);
+ sql.prepare("UPDATE payroll_users SET username='admin' WHERE id=?").run(photographer);
+ try{assert.equal((await photoManage(command)).status,403);assert.equal((await photoDownload(photoLink.url)).status,410);}
+ finally{sql.prepare("UPDATE payroll_users SET username='new-photo' WHERE id=?").run(photographer);}
+ sql.exec('ALTER TABLE payroll_users ADD COLUMN attendance_role TEXT');
+ try{
+  sql.prepare("UPDATE payroll_users SET attendance_role='kiosk' WHERE id=?").run(photographer);
+  assert.equal((await photoManage(command)).status,401);assert.equal((await photoDownload(photoLink.url)).status,410);
+ }finally{sql.exec('ALTER TABLE payroll_users DROP COLUMN attendance_role');}
 });

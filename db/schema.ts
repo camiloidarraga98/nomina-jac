@@ -3,7 +3,7 @@ export * from './attendance-schema';
 export * from './assistant-schema';
 export * from './siigo-schema';
 export * from './reconciliation-schema';
-import {sqliteTable,text,integer,real,index,uniqueIndex} from 'drizzle-orm/sqlite-core';
+import {sqliteTable,text,integer,real,index,uniqueIndex,check} from 'drizzle-orm/sqlite-core';
 export const registrations=sqliteTable('registrations',{id:text('id').primaryKey(),name:text('name').notNull(),phone:text('phone').notNull().default(''),birth:text('birth').notNull(),section:text('section').notNull(),row:text('row').notNull(),seat:text('seat').notNull(),photoKey:text('photo_key').notNull(),consent:text('consent').notNull(),createdAt:text('created_at').notNull()});
 export const payrollState=sqliteTable('payroll_state',{id:text('id').primaryKey(),data:text('data').notNull(),version:integer('version').notNull().default(1),updatedAt:text('updated_at').notNull(),updatedBy:text('updated_by').notNull(),writeNonce:text('write_nonce').notNull().default('')});
 export const payrollPeriods=sqliteTable('payroll_periods',{id:text('id').primaryKey(),data:text('data').notNull(),start:text('start').notNull()},t=>[index('payroll_periods_start').on(t.start,t.id)]);
@@ -59,6 +59,13 @@ export const mediaR2Entries=sqliteTable('jac_media_r2_entries',{id:text('id').pr
 export const crmContracts=sqliteTable('jac_crm_contracts',{id:text('id').primaryKey().notNull(),actorId:text('actor_id').notNull(),requestHash:text('request_hash').notNull(),inputJson:text('input_json').notNull(),filename:text('filename').notNull(),company:text('company').notNull(),municipality:text('municipality').notNull(),eventDate:text('event_date').notNull(),price:real('price').notNull(),showId:text('show_id'),state:text('state').notNull().default('pending'),fileKey:text('file_key').notNull(),writeNonce:text('write_nonce').notNull(),leaseUntil:text('lease_until').notNull(),version:integer('version').notNull().default(1),createdAt:text('created_at').notNull(),updatedAt:text('updated_at').notNull()},t=>[index('jac_crm_contracts_archive').on(t.state,sql`${t.createdAt} DESC`,sql`${t.id} DESC`),index('jac_crm_contracts_show').on(t.showId,t.state)]);
 
 export const mediaFolderShares=sqliteTable('jac_media_folder_shares',{id:text('id').primaryKey().notNull(),folderId:text('folder_id').notNull(),tokenHash:text('token_hash').notNull().unique(),tokenCipher:text('token_cipher').notNull(),actorId:text('actor_id').notNull(),actorVersion:integer('actor_version').notNull(),connectionVersion:integer('connection_version').notNull(),expiresAt:text('expires_at').notNull(),revokedAt:text('revoked_at').notNull().default(''),createdAt:text('created_at').notNull()},t=>[index('jac_media_folder_shares_folder').on(t.folderId,t.createdAt)]);
+export const mediaPhotoShares=sqliteTable('jac_media_photo_shares',{
+ id:text('id').primaryKey().notNull(),photoId:text('photo_id').notNull(),originalRevision:text('original_revision').notNull(),
+ tokenHash:text('token_hash').notNull().unique(),tokenCipher:text('token_cipher').notNull(),
+ actorId:text('actor_id').notNull(),actorVersion:integer('actor_version').notNull(),connectionVersion:integer('connection_version').notNull(),
+ durationDays:integer('duration_days').notNull(),createdAt:text('created_at').notNull(),expiresAt:text('expires_at').notNull(),revokedAt:text('revoked_at').notNull().default('')
+},t=>[index('jac_media_photo_shares_photo').on(t.photoId,t.originalRevision,t.createdAt),check('jac_media_photo_shares_duration',sql`${t.durationDays} in (7,30,90)`)]);
+
 
 export const mediaPresentations=sqliteTable('jac_media_presentations',{fileId:text('file_id').primaryKey().notNull(),sourceKey:text('source_key').notNull(),connectionVersion:integer('connection_version').notNull(),previewKey:text('preview_key').notNull().default(''),streamUid:text('stream_uid').notNull().default(''),streamHost:text('stream_host').notNull().default('videodelivery.net'),streamStatus:text('stream_status').notNull().default(''),claim:text('claim').notNull().default(''),claimAt:text('claim_at').notNull().default(''),updatedAt:text('updated_at').notNull()});
 
