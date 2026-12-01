@@ -162,3 +162,7 @@
   .crm-share-form { padding:15px 18px 16px; }
   .crm-share-period label span, .crm-share-primary { min-height:44px; }
 }
+
+.crm-cancel-control { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.crm-cancel-control .btn { min-height:36px; padding:6px 12px; }
+.crm-cancelled-state { justify-self:start; color:#833b2d; background:#fff0eb; }

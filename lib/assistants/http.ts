@@ -1,5 +1,6 @@
 import { AccessError, authenticate, authorizePath, base, commonHeaders, json, originFor, portal, registerPath, smallBody, tokenPath, type Access } from './access';
-import { resources } from './catalog';
+import { cancellationScope, resources } from './catalog';
+import { cancellationTools, handleCancellation, isCancellationTool } from './cancellation';
 import { exchange, authorize, metadata } from './oauth';
 import { register, signingReady, oauthCors } from './registration';
 import { back, escapeHtml, management, page } from './portal';
@@ -44,7 +45,7 @@ function openapi(origin:string) {
       type:'http',scheme:'bearer',description:'Clave privada emitida en JAC o token de acceso OAuth de JAC.'}}},paths},
     200,{'Access-Control-Allow-Origin':'*'});
 }
-async function mcp(request:Request,db:D1Database,access:Access) {
+async function mcp(request:Request,db:D1Database,access:Access,key?:string) {
   if(request.method!=='POST')return allowed('POST');
   const rpc=(id:unknown,result:unknown)=>json({jsonrpc:'2.0',id,result});
   const error=(id:unknown,code:number,message:string,status=200)=>json({jsonrpc:'2.0',id,error:{code,message}},status);
@@ -65,24 +66,26 @@ async function mcp(request:Request,db:D1Database,access:Access) {
     case 'initialize': {
       if(typeof p.protocolVersion!=='string'||!record(p.clientInfo)||!record(p.capabilities))return error(msg.id,-32602,'Inicialización MCP incompleta.');
       return rpc(msg.id,{protocolVersion:versions.includes(p.protocolVersion)?p.protocolVersion:versions[0],
-        capabilities:{tools:{}},serverInfo:{name:'jac-app',version:'1.0.0'},instructions:'Consulta las áreas autorizadas de JAC. Usa next_offset para otras páginas y explica si los datos proceden de CRM, conciliación o nómina.'});
+        capabilities:{tools:{}},serverInfo:{name:'jac-app',version:'1.1.0'},instructions:'Consulta las áreas autorizadas de JAC. Usa next_offset para otras páginas y explica si los datos proceden de CRM, conciliación o nómina.'});
     }
     case 'ping':return rpc(msg.id,{});
     case 'tools/list':
       if(p.cursor!==undefined)return error(msg.id,-32602,'El catálogo de herramientas cabe en una sola página.');
-      return rpc(msg.id,{tools:Object.entries(resources).filter(([,r])=>access.scopes.includes(r.scope)).map(([key,r])=>({
+      return rpc(msg.id,{tools:[...Object.entries(resources).filter(([,r])=>access.scopes.includes(r.scope)).map(([key,r])=>({
         name:'jac_'+key,title:r.title,description:r.description,inputSchema:inputSchema(r),
-        annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:r.scope==='agenda'}}))});
+        annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:r.scope==='agenda'}})),...(access.scopes.includes(cancellationScope)?cancellationTools:[])]});
     case 'tools/call': {
       const r=typeof p.name==='string'&&p.name.startsWith('jac_')?resourceFor(p.name.slice(4)):undefined;
-      if(!r||!access.scopes.includes(r.scope))return error(msg.id,-32602,'Herramienta desconocida para esta conexión.');
+      const cancel=typeof p.name==='string' && isCancellationTool(p.name) && access.scopes.includes(cancellationScope);
+      if(!cancel && (!r||!access.scopes.includes(r.scope)))return error(msg.id,-32602,'Herramienta desconocida para esta conexión.');
       if(p.arguments!==undefined&&!record(p.arguments))return error(msg.id,-32602,'Argumentos inválidos.');
       try{
-        const result=await consult(db,access,r,(p.arguments??{}) as Record<string,unknown>);
+        const args=(p.arguments??{}) as Record<string,unknown>;
+        const result=cancel?await handleCancellation(db,access,String(p.name),args,key):await consult(db,access,r!,args);
         return rpc(msg.id,{content:[{type:'text',text:JSON.stringify(result)}],structuredContent:result});
       }catch(e){
         if(e instanceof AccessError && (e.status===401||e.status===403))throw e;
-        return rpc(msg.id,{isError:true,content:[{type:'text',text:e instanceof AccessError?e.message:'JAC no pudo completar la consulta.'}]});
+        return rpc(msg.id,{isError:true,content:[{type:'text',text:e instanceof AccessError?e.message:cancel?'Consulta el estado del evento antes de volver a confirmar.':'JAC no pudo completar la consulta.'}]});
       }
     }
     default:return error(msg.id,-32601,'Método MCP desconocido.');
@@ -116,7 +119,7 @@ export async function assistantHttp(request:Request,env:{DB:D1Database;PAYROLL_A
       'Access-Control-Allow-Headers':'Authorization, Content-Type, Accept, MCP-Protocol-Version, MCP-Session-Id, Last-Event-ID'}}),browser);
     const access=await authenticate(env.DB,request);
     if(browser && browser!==origin && browser!==access.browserOrigin){browser='';throw new AccessError(403,'Esta conexión no autoriza ese origen web.');}
-    if(path==='/mcp')return cors(await mcp(request,env.DB,access),browser);
+    if(path==='/mcp')return cors(await mcp(request,env.DB,access,env.PAYROLL_AUTH_KEY),browser);
     if(request.method!=='GET')return cors(allowed('GET'),browser);
     if(path===base)return cors(json({consultas:Object.keys(resources).filter(k=>access.scopes.includes(resources[k].scope)),openapi:origin+base+'/openapi.json'}),browser);
     const r=resourceFor(path.slice(base.length+1));if(!r)throw new AccessError(404,'Consulta desconocida.');

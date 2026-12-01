@@ -155,6 +155,20 @@ test('the published JAC entry point serves independent REST, MCP and OAuth clien
       const result=await issue(credentials.client_secret);assert.equal(result.status,200);
       const tokens=await result.json();assert.equal(tokens.scope,'shows'); assert.equal(tokens.refresh_token,undefined);
     }
+    const writeClient=await (await register({...client,scope:'shows cancelar_eventos offline_access'})).json();
+    const writeURL=auth({client_id:writeClient.client_id,scope:'shows cancelar_eventos offline_access'});
+    const screen=await (await request(writeURL,{headers:{cookie:owner}})).text();
+    assert.match(screen,/name="cancel_events" value="yes"> Cancelar eventos del CRM/);
+    for(const enable of [false,true]){
+      const body={decision:'allow',scope:'shows',days:'7',...(enable?{cancel_events:'yes'}:{})};
+      const response=await submit(writeURL,body,owner);
+      const code=new URL(response.headers.get('location')).searchParams.get('code');
+      const token=await submit(tokenUrl,{grant_type:'authorization_code',client_id:writeClient.client_id,code,redirect_uri:redirect,code_verifier:verifier});
+      assert.equal(token.status,200);
+      const data=await token.json();assert.equal(data.scope.split(' ').includes('cancelar_eventos'),enable);
+      const listed=await(await rpc(data.access_token,'tools/list',{})).json();
+      assert.equal(listed.result.tools.some(t=>t.name==='jac_cancelar_evento'),enable);
+    }
     const loopback='http://127.0.0.1/callback';
     const native=await (await register({...client,redirect_uris:[loopback]})).json();
     const localAuth=uri=>request(auth({client_id:native.client_id,redirect_uri:uri}),{headers:{cookie:owner}});
@@ -186,6 +200,29 @@ test('the published JAC entry point serves independent REST, MCP and OAuth clien
     assert.equal(show.venta_cop,10000);assert.equal(show.abonado_cop,4000);assert.equal(show.saldo_cop,6000);
     await f.db.prepare('UPDATE payroll_users SET version=version+1 WHERE id=?').bind('c').run();
     assert.equal((await request(portal,{headers:{cookie:second}})).status,303);
+  });
+  await t.test('cancelar un evento requiere permiso explícito y la vista previa vigente de la misma conexión',async()=>{
+    const id=crypto.randomUUID(), stamp=new Date().toISOString();
+    await f.db.prepare("INSERT INTO jac_crm_shows(id,calendar_id,event_id,title,municipality,show_date,created_at,updated_at) VALUES(?,'cal',?,'Festival de prueba','Cali','2030-01-10',?,?)").bind(id,id,stamp,stamp).run();
+    const reader=await grant({access:'all'}),writer=await grant({access:'all',cancel_events:'yes'}),other=await grant({access:'all',cancel_events:'yes'});
+    const list=async token=>(await(await rpc(token,'tools/list',{})).json()).result.tools;
+    const call=async(token,name,args)=>(await(await rpc(token,'tools/call',{name,arguments:args})).json());
+    assert.ok(!(await list(reader)).some(t=>t.name==='jac_cancelar_evento'));
+    const confirm=(token,receipt)=>call(token,'jac_cancelar_evento',{confirmacion:receipt});
+    assert.ok((await call(reader,'jac_preparar_cancelacion',{evento_id:id})).error);
+    assert.equal((await list(writer)).find(t=>t.name==='jac_cancelar_evento').annotations.readOnlyHint,false);
+    const prepare=async()=>(await call(writer,'jac_preparar_cancelacion',{evento_id:id})).result.structuredContent;
+    const preview=await prepare();
+    assert.equal(preview.nombre,'Festival de prueba');assert.equal(preview.fecha,'2030-01-10');
+    assert.equal((await confirm(other,preview.confirmacion)).result.isError,true);
+    assert.equal((await f.db.prepare('SELECT status FROM jac_crm_shows WHERE id=?').bind(id).first()).status,'active');
+    await f.db.prepare("UPDATE jac_crm_shows SET title='Nuevo festival',version=version+1 WHERE id=?").bind(id).run();
+    assert.equal((await confirm(writer,preview.confirmacion)).result.isError,true);
+    const current=await prepare();assert.equal(current.nombre,'Nuevo festival');
+    for(let i=0;i<2;i++)assert.equal((await confirm(writer,current.confirmacion)).result.structuredContent.estado,'cancelado');
+    assert.equal((await prepare()).estado,'cancelado');
+    const audits=await f.db.prepare("SELECT actor_id,data FROM jac_crm_audit WHERE show_id=? AND action='show-cancelled'").bind(id).all();
+    assert.equal(audits.results.length,1);assert.equal(audits.results[0].actor_id,'a');assert.equal(JSON.parse(audits.results[0].data).source,'MCP');
   });
   await t.test('public OAuth client consents, exchanges once, refreshes and narrows its scopes',async()=>{
     const redirect='https://chat.example.invalid/callback';

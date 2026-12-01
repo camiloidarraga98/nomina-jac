@@ -1308,6 +1308,14 @@ final class PayrollClient: ObservableObject {
         let(data,_)=try await request(path:"api/crm",query:query.map{URLQueryItem(name:$0.key,value:$0.value)},forceNetwork:forceNetwork)
         return try decoder.decode(JSONValue.self,from:data)
     }
+    func crmShowHistory(search:String,cursor:String,payable:Bool) async throws -> JSONValue {
+        let query = [
+            URLQueryItem(name:"q",value:search), URLQueryItem(name:"cursor",value:cursor),
+            URLQueryItem(name:"payable",value:payable ? "1" : "0")
+        ]
+        let (data,_) = try await request(path:"api/crm/history",query:query,forceNetwork:true)
+        return try decoder.decode(JSONValue.self,from:data)
+    }
     func crmProfileShares(kind:String,id:String,command:JSONValue? = nil) async throws -> JSONValue {
         let query=[URLQueryItem(name:"kind",value:kind),URLQueryItem(name:"id",value:id)]
         var payload=command
@@ -1316,7 +1324,7 @@ final class PayrollClient: ObservableObject {
         return try decoder.decode(JSONValue.self,from:data)
     }
     func crmCommand(_ action:String,record:JSONValue? = nil,month:String? = nil) async throws -> JSONValue {
-        guard ["updateShow","createShow","addPayment","voidPayment","savePlan","linkPayroll","saveContact","addContactFiles","prepareDeleteShow","deleteShow","syncCalendar","syncSheets"].contains(action) else{throw APIError.invalid("Operación del CRM no disponible en este formulario.")}
+        guard ["updateShow","createShow","addPayment","voidPayment","savePlan","linkPayroll","saveContact","addContactFiles","cancelShow","prepareDeleteShow","deleteShow","syncCalendar","syncSheets"].contains(action) else{throw APIError.invalid("Operación del CRM no disponible en este formulario.")}
         var command:JSONValue = .object(["action":.string(action)]);if let record{command["record"]=record};if let month{command["month"] = .string(month)}
         let(data,_)=try await request(path:"api/crm",body:command)
         if !["syncSheets","prepareDeleteShow"].contains(action){crmGeneration += 1}

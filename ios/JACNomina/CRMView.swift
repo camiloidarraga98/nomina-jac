@@ -94,13 +94,19 @@ struct CRMHomeView:View {
     private var upcomingShows:[CRMItem] {
         feed["shows"].crmItems.filter { $0.value["status"].text != "ignored" && $0.value["showDate"].text >= BoardingClock.today() }
     }
+    private var activeShows:[CRMItem] { upcomingShows.filter { $0.value["status"].text == "active" } }
+    private var historyLink:some View {
+        NavigationLink { CRMShowHistory().environmentObject(crm) } label: {
+            Label("Eventos anteriores",systemImage:"clock.arrow.circlepath")
+        }.accessibilityIdentifier("crm.history")
+    }
     private var searchedShows:[CRMItem] {
         upcomingShows.filter { search.isEmpty || ($0.value["title"].text+" "+$0.value["entrepreneur"].text).localizedStandardContains(search) }
     }
     // A missing price/balance is not a confirmed zero or a complete total.
     private var knownPending:Double? {
-        guard !feed.isNull,upcomingShows.allSatisfy({ !$0.value["sale"].isNull && !$0.value["balance"].isNull }) else { return nil }
-        return upcomingShows.reduce(0) { $0 + max(0,$1.value["balance"].number) }
+        guard !feed.isNull,activeShows.allSatisfy({ !$0.value["sale"].isNull && !$0.value["balance"].isNull }) else { return nil }
+        return activeShows.reduce(0) { $0 + max(0,$1.value["balance"].number) }
     }
     #if os(iOS)
     private var phoneContent:some View {
@@ -185,6 +191,7 @@ struct CRMHomeView:View {
                     Button { showingFilters=true } label: { Label("Desde "+phoneMonthLabel,systemImage:"slider.horizontal.3").font(.caption).foregroundStyle(JACTheme.muted).frame(minHeight:44) }
                         .accessibilityLabel("Filtrar shows desde "+phoneMonthLabel).accessibilityIdentifier("crm.filters")
                 }
+                historyLink
                 ForEach(searchedShows) { item in
                     if layout.isWide {
                         Button { selectedWideShow = item.id } label: { CRMShowRow(show:item.value) }
@@ -221,7 +228,7 @@ struct CRMHomeView:View {
     private var phoneMetrics:some View {
         HStack(alignment:.top,spacing:18) {
             VStack(alignment:.leading,spacing:5) {
-                Text(feed.isNull ? "—":String(upcomingShows.count)).font(.title2.weight(.semibold)).monospacedDigit()
+                Text(feed.isNull ? "—":String(activeShows.count)).font(.title2.weight(.semibold)).monospacedDigit()
                 Text("Próximos shows").font(.caption).foregroundStyle(JACTheme.muted)
             }.frame(maxWidth:.infinity,alignment:.leading)
             Rectangle().fill(JACTheme.border).frame(width:1)
@@ -283,7 +290,8 @@ struct CRMHomeView:View {
     private var showList:some View {
         Group {
             Section { JACDatePicker("Desde el mes",selection:Binding(get:{ ReceiptParser.civilDate(month+"-01") ?? Date() },set:{ month=CalendarClock.month($0);Task { await load() } }),in:(ReceiptParser.civilDate(CalendarClock.month(Date())+"-01") ?? Date())...,displayedComponents:.date).disabled(busy).accessibilityIdentifier("crm.month")
-                TextField("Buscar show o empresario",text:$search).accessibilityIdentifier("crm.search") }
+                TextField("Buscar show o empresario",text:$search).accessibilityIdentifier("crm.search")
+                historyLink }
             Section("Shows de hoy en adelante") {
                 ForEach(feed["shows"].crmItems.filter { $0.value["status"].text != "ignored" && $0.value["showDate"].text >= BoardingClock.today() && (search.isEmpty || ($0.value["title"].text+" "+$0.value["entrepreneur"].text).localizedStandardContains(search)) }) { item in
                     NavigationLink { CRMShowView(id:item.id,contacts:feed["contacts"],feed:feed).environmentObject(crm) } label:{ CRMShowRow(show:item.value) }.accessibilityIdentifier("crm.show."+item.id)
@@ -300,6 +308,57 @@ struct CRMHomeView:View {
         guard !busy,!crm.denied else { return };busy=true;defer { busy=false }
         let q=["month":month];if feed.isNull,let saved=crm.cached(q){feed=saved;crm.feed=saved}
         do { if sync { lastSync=Date();for offset in 0..<6 { let date=CalendarClock.calendar.date(byAdding:.month,value:offset,to:ReceiptParser.civilDate(month+"-01") ?? Date())!;_ = try await crm.command("syncCalendar",month:CalendarClock.month(date)) } };let value=try await crm.read(q);feed=value;crm.feed=value;error=nil } catch { self.error=store.reportReadFailure(error) }
+    }
+}
+private struct CRMShowHistory:View {
+    @EnvironmentObject private var crm:CRMStore
+    @Environment(\.dismiss) private var dismiss
+    var onPick:((JSONValue)->Void)? = nil
+    @State private var search=""
+    @State private var cursors=[""]
+    @State private var next=""
+    @State private var items:[CRMItem]=[]
+    @State private var loading=true
+    @State private var error:String?
+    @State private var revision=0
+
+    var body:some View {
+        List {
+            if let error {
+                InlineError(message:error)
+                Button("Reintentar") { revision += 1 }
+            } else if loading {
+                ProgressView("Buscando eventos…")
+            } else if items.isEmpty {
+                Text("No hay eventos anteriores con estos filtros.").foregroundStyle(.secondary)
+            } else {
+                ForEach(items) { item in
+                    if let onPick {
+                        Button { onPick(item.value);dismiss() } label:{ CRMShowRow(show:item.value) }
+                    } else {
+                        NavigationLink { CRMShowView(id:item.id,contacts:crm.feed["contacts"],feed:crm.feed) } label:{ CRMShowRow(show:item.value) }
+                    }
+                }
+            }
+            if cursors.count>1 { Button("Página anterior") { cursors.removeLast() } }
+            if !loading && !next.isEmpty { Button("Ver más antiguos") { cursors.append(next) } }
+        }
+        .navigationTitle("Eventos anteriores").jacInlineTitle()
+        .searchable(text:$search,prompt:"Show, municipio o empresario")
+        .onChange(of:search) { _,_ in cursors=[""] }
+        .task(id:[search,cursors.last ?? "",String(revision)]) { await load() }
+    }
+    private func load() async {
+        loading=true;items=[];next="";error=nil
+        do {
+            try await Task.sleep(for:.milliseconds(180))
+            let data=try await crm.client.crmShowHistory(search:search,cursor:cursors.last ?? "",payable:onPick != nil)
+            try Task.checkCancellation()
+            items=data["shows"].crmItems;next=data["next"].text;loading=false
+        } catch {
+            guard !Task.isCancelled else { return }
+            crm.reject(error);self.error=error.localizedDescription;loading=false
+        }
     }
 }
 struct CRMShowRow:View {
@@ -319,11 +378,12 @@ struct CRMShowRow:View {
                 JACIcon(symbol:"music.mic",tone:.violet)
                 VStack(alignment:.leading,spacing:6) { Text(show["title"].text).font(.system(.headline,design:.rounded));Text(show["showDate"].text).font(.caption).foregroundStyle(JACTone.violet.color) }
             }
+            if show["status"].text == "cancelled" { Text("Cancelado").font(.caption.weight(.semibold)) }
             if !show["entrepreneur"].text.isEmpty { Text(show["entrepreneur"].text).font(.caption).foregroundStyle(.secondary) }
             HStack(alignment:.top) {
                 VStack(alignment:.leading,spacing:4) { Text("VENTA").font(.caption2.weight(.semibold)).foregroundStyle(.secondary);Text(show["sale"].isNull ? "Sin precio":CRMFields.money(show["sale"].number)).font(.subheadline.weight(.semibold)) }
                 Spacer(minLength:12)
-                if !show["balance"].isNull { VStack(alignment:.trailing,spacing:4) { Text("PENDIENTE").font(.caption2.weight(.semibold)).foregroundStyle(.secondary);Text(CRMFields.money(show["balance"].number)).font(.subheadline.weight(.semibold)).foregroundStyle(JACTone.violet.color) } }
+                if !show["balance"].isNull { VStack(alignment:.trailing,spacing:4) { Text(show["status"].text == "cancelled" ? "SALDO HISTÓRICO" : "PENDIENTE").font(.caption2.weight(.semibold)).foregroundStyle(.secondary);Text(CRMFields.money(show["balance"].number)).font(.subheadline.weight(.semibold)).foregroundStyle(JACTone.violet.color) } }
             }.monospacedDigit()
         }.padding(.vertical,10)
     }
@@ -375,6 +435,7 @@ struct CRMShowRow:View {
         return formatter.string(from:date)
     }
     private var statusText:String {
+        if show["status"].text == "cancelled" { return "Cancelado" }
         if show["sale"].isNull { return "Sin precio" }
         if show["balance"].isNull { return "Por completar" }
         if show["balance"].number < 0 { return "Saldo a favor" }
@@ -390,7 +451,7 @@ struct CRMShowRow:View {
     }
     private var balanceValue:some View {
         VStack(alignment:.trailing,spacing:3) {
-            Text(!show["balance"].isNull && show["balance"].number < 0 ? "Saldo a favor":"Saldo por cobrar")
+            Text(show["status"].text == "cancelled" ? "Saldo histórico" : !show["balance"].isNull && show["balance"].number < 0 ? "Saldo a favor":"Saldo por cobrar")
                 .font(.caption2).foregroundStyle(JACTheme.muted)
             Text(show["sale"].isNull || show["balance"].isNull ? "Por completar":CRMFields.money(abs(show["balance"].number)))
                 .font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(JACTheme.ink)
@@ -419,6 +480,7 @@ struct CRMShowView:View {
     @State private var deletion:JSONValue?
     @State private var deleteTitle=""
     @State private var confirmDelete=false
+    @State private var cancellation:JSONValue?
     #if os(iOS)
     @State private var siigoOpen=false
     #endif
@@ -449,11 +511,17 @@ struct CRMShowView:View {
                 } else { ContentUnavailableView("Acceso a Siigo no disponible", systemImage:"lock") }
             }
             #endif
-            .onChange(of:crm.denied) {_,denied in if denied {editor=nil;detail = .null;planData = .null;planDraft = .null;confirmDelete=false}}
+            .onChange(of:crm.denied) {_,denied in if denied {editor=nil;detail = .null;planData = .null;planDraft = .null;confirmDelete=false;cancellation=nil}}
+            .alert("Cancelar evento", isPresented:Binding(get:{ cancellation != nil },set:{ if !$0 { cancellation=nil } }),presenting:cancellation) { show in
+                Button("Volver",role:.cancel) {}
+                Button("Cancelar evento",role:.destructive) { Task { await cancelShow(show) } }
+            } message:{ show in
+                Text("¿Cancelar «\(show["title"].text)» del \(show["showDate"].text)? Saldrá de los eventos activos de JAC. Podrás consultar sus abonos y comprobantes en la ficha.")
+            }
             .confirmationDialog(deleteTitle,isPresented:$confirmDelete,titleVisibility:.visible) { Button("Eliminar evento",role:.destructive) { Task { await remove() } };Button("Cancelar",role:.cancel) {} } message:{ Text("Se quitará de Calendar, CRM y Agenda. Abonos y comprobantes se conservan como historial.") }
     }
     private var account:some View { Group {
-        Section("Cuenta del show") { LabeledContent("Fecha",value:detail["show"]["showDate"].text);CRMMetric("Venta",detail["show"]["sale"]);CRMMetric("Abonos",detail["show"]["paid"]);CRMMetric("Saldo",detail["show"]["balance"])
+        Section("Cuenta del show") { LabeledContent("Fecha",value:detail["show"]["showDate"].text);CRMMetric("Venta",detail["show"]["sale"]);CRMMetric("Abonos",detail["show"]["paid"]);CRMMetric(detail["show"]["status"].text == "cancelled" ? "Saldo histórico" : "Saldo",detail["show"]["balance"])
             #if os(iOS)
             Button { siigoOpen=true } label: { Label("Facturas y recibos de Siigo",systemImage:"doc.text") }
                 .disabled(store.isOffline || detail.isNull).accessibilityIdentifier("crm.siigo")
@@ -465,18 +533,34 @@ struct CRMShowView:View {
             if !detail["show"]["entrepreneur"].text.isEmpty { Text(detail["show"]["entrepreneur"].text) }
             if !detail["show"]["note"].text.isEmpty { Text(detail["show"]["note"].text).font(.footnote) }
             if writable { Button("Editar precio y empresario") { editor=CRMEditorRequest(kind:.price,record:detail["show"],feed:.object(["contacts":contacts.elements.isEmpty ? crm.feed["contacts"]:contacts])) }.accessibilityIdentifier("crm.price")
-                Button { editor=CRMEditorRequest(kind:.payment,record:detail["show"],feed:feed.isNull ? crm.feed:feed) } label:{ Label("Registrar abono",systemImage:"plus.circle").frame(maxWidth:.infinity) }.buttonStyle(JACPrimaryButtonStyle()).disabled(detail["show"]["sale"].isNull).accessibilityIdentifier("crm.payment") }
-            else if !detail.isNull { Text("Historial · evento eliminado o pendiente de eliminación").font(.footnote) }
+                Button { editor=CRMEditorRequest(kind:.payment,record:detail["show"],feed:feed.isNull ? crm.feed:feed) } label:{ Label("Registrar abono",systemImage:"plus.circle").frame(maxWidth:.infinity) }.buttonStyle(JACPrimaryButtonStyle()).disabled(detail["show"]["sale"].isNull || detail["show"]["status"].text != "active").accessibilityIdentifier("crm.payment") }
+            else if detail["show"]["status"].text == "cancelled" { Text("Evento cancelado").font(.subheadline.weight(.semibold)) }
+            else if ["deleted","deleting"].contains(detail["show"]["sourceState"].text) { Text("Historial · evento eliminado o pendiente de eliminación").font(.footnote) }
         }
         Section("Abonos y comprobantes") { ForEach(detail["payments"].crmItems) { item in VStack(alignment:.leading,spacing:9) {
             Text(CRMFields.money(item.value["amount"].number)).font(.headline);Text(item.value["paymentDate"].text+" · "+(item.value["status"].text == "recorded" ? "Registrado":"Anulado")).font(.caption);if !item.value["note"].text.isEmpty { Text(item.value["note"].text) }
             CRMFilesView(owner:item.id,files:item.value["files"],version:Int(item.value["version"].number),contact:false)
-            if writable,item.value["status"].text == "recorded" { Button("Anular abono",role:.destructive) { editor=CRMEditorRequest(kind:.void,record:item.value) } }
+            if !store.isOffline,!["deleted","deleting"].contains(detail["show"]["sourceState"].text),item.value["status"].text == "recorded" { Button("Anular abono",role:.destructive) { editor=CRMEditorRequest(kind:.void,record:item.value) } }
         }.padding(.vertical,6) };if detail["payments"].elements.isEmpty { Text("Sin abonos registrados").foregroundStyle(.secondary) } }
+        if writable && detail["show"]["status"].text == "active" {
+            Section { Button("Cancelar evento",role:.destructive) { cancellation=detail["show"] }.disabled(busy).accessibilityIdentifier("crm.cancel") }
+        }
         if detail["show"]["sourceState"].text != "deleted",!detail.isNull { Section { Button("Eliminar evento",role:.destructive) { Task { await prepareRemoval() } }.disabled(store.isOffline || busy).accessibilityIdentifier("crm.delete") } }
     } }
-    private var writable:Bool { !store.isOffline && !detail.isNull && !["deleted","deleting"].contains(detail["show"]["sourceState"].text) }
+    private var writable:Bool { !store.isOffline && !detail.isNull && detail["show"]["status"].text != "cancelled" && !["deleted","deleting"].contains(detail["show"]["sourceState"].text) }
     private func load() async { let q=["id":id];if detail.isNull,let saved=crm.cached(q){detail=saved};do { detail=try await crm.read(q);error=nil } catch { self.error=store.reportReadFailure(error) } }
+    private func cancelShow(_ show:JSONValue) async {
+        guard !busy,!store.isOffline,show["id"].text == id else { return }
+        busy=true
+        defer { busy=false }
+        do {
+            _ = try await crm.command("cancelShow",record:.object(["id":show["id"],"version":show["version"]]))
+            await load()
+        } catch {
+            await load()
+            self.error=error.localizedDescription
+        }
+    }
     private func prepareRemoval() async { busy=true;defer { busy=false };do { let d=try await crm.command("prepareDeleteShow",record:.object(["id":.string(id),"version":detail["show"]["version"]]));deletion=d["record"];deleteTitle="¿Eliminar \(d["event"]["title"].text.isEmpty ? detail["show"]["title"].text:d["event"]["title"].text)?";confirmDelete=true } catch { self.error=error.localizedDescription } }
     private func remove() async { guard let deletion else{return};busy=true;defer{busy=false};do { _ = try await crm.command("deleteShow",record:deletion);await load() } catch { await load();self.error=error.localizedDescription } }
 }
@@ -657,6 +741,7 @@ struct CRMEditor:View {
     @State private var startTime=Date()
     @State private var endTime=Date()
     @State private var showID=""
+    @State private var selectedPastShow:JSONValue?
     @State private var name=""
     @State private var contactID=""
     @State private var reason=""
@@ -707,7 +792,20 @@ ToolbarItem(placement:.confirmationAction) {
             Section { Toggle("Registrar primer abono",isOn:$withPayment).accessibilityIdentifier("crm.firstPayment") }.disabled(locked || importing)
             if withPayment { paymentFields }
         case .payment:
-            if request.record.isNull { Section("Show") { Picker("Show del abono",selection:$showID) { Text("Selecciona un show").tag("");ForEach(request.feed["shows"].crmItems.filter{ !$0.value["sale"].isNull && $0.value["status"].text == "active" && !["deleted","deleting"].contains($0.value["sourceState"].text) }) { Text($0.value["showDate"].text+" · "+$0.value["title"].text).tag($0.id) } }.accessibilityIdentifier("crm.payment.show") }.disabled(locked) }
+            if request.record.isNull {
+                Section("Show") {
+                    Picker("Show del abono",selection:$showID) {
+                        Text("Selecciona un show").tag("")
+                        if let past=selectedPastShow { Text(past["showDate"].text+" · "+past["title"].text).tag(past["id"].text) }
+                        ForEach(request.feed["shows"].crmItems.filter{ !$0.value["sale"].isNull && $0.value["status"].text == "active" && !["deleted","deleting"].contains($0.value["sourceState"].text) }) {
+                            Text($0.value["showDate"].text+" · "+$0.value["title"].text).tag($0.id)
+                        }
+                    }.accessibilityIdentifier("crm.payment.show")
+                    NavigationLink("Buscar en eventos anteriores") {
+                        CRMShowHistory(onPick:{ show in selectedPastShow=show;showID=show["id"].text }).environmentObject(crm)
+                    }
+                }.disabled(locked)
+            }
             else { Section { Text(request.record["title"].text).font(.headline) } }
             paymentFields
         case .contact:
@@ -921,14 +1019,14 @@ private struct CRMContactEventList {
         }
         events = byID.values.filter { event in
             !activeOnly || (event.date > today && ReceiptParser.civilDate(event.date) != nil
-                && (event.show.isNull || event.currentAccount) && !event.reconciliation["ignored"].flag)
+                && (event.show.isNull || event.currentAccount) && !event.reconciliation["ignored"].flag && !event.reconciliation["cancelled"].flag)
         }.sorted { lhs, rhs in
             if lhs.date != rhs.date { return activeOnly ? lhs.date < rhs.date : lhs.date > rhs.date }
             let order = lhs.title.compare(rhs.title, options: [], range: nil, locale: Locale(identifier: "es_CO"))
             return order == .orderedSame ? lhs.id < rhs.id : order == .orderedAscending
         }
         for event in events {
-            if event.show.isNull ? event.reconciliation["ignored"].flag : !event.currentAccount {
+            if event.show.isNull ? (event.reconciliation["ignored"].flag || event.reconciliation["cancelled"].flag) : !event.currentAccount {
                 excluded += 1
             } else if event.show["sale"].isNull {
                 unpriced += 1
@@ -968,7 +1066,7 @@ private struct CRMContactEventsView: View {
                     Text(view.unpriced == 1 ? "1 evento sin precio" : "\(view.unpriced) eventos sin precio").font(.caption).foregroundStyle(.secondary)
                 }
                 if !activeOnly && view.excluded > 0 {
-                    Text("Los totales excluyen los eventos ignorados o eliminados.").font(.caption).foregroundStyle(.secondary)
+                    Text("Los totales excluyen los eventos cancelados, ignorados o eliminados.").font(.caption).foregroundStyle(.secondary)
                 }
             } header: { Text("Valores en COP") }
             if view.events.isEmpty {
@@ -1056,12 +1154,13 @@ private struct CRMContactEventCard: View {
                     if !event.city.isEmpty { Text(event.city).font(.subheadline).foregroundStyle(.secondary) }
                     if event.show["sourceState"].text == "deleted" { Text("Eliminado").font(.caption) }
                     else if event.show["sourceState"].text == "deleting" { Text("Eliminación en curso").font(.caption) }
+                    else if event.show["status"].text == "cancelled" || event.reconciliation["cancelled"].flag { Text("Cancelado").font(.caption) }
                     else if event.show["status"].text == "ignored" || event.reconciliation["ignored"].flag { Text("Ignorado").font(.caption) }
                 }
             }
             HStack(alignment:.top, spacing:12) {
                 CRMContactAmount(label:"Precio de venta", amount:sale.isNull ? "Pendiente de precio" : CRMFields.money(sale.number))
-                CRMContactAmount(label:balance.number < 0 ? "Saldo a favor" : "Saldo por cobrar",
+                CRMContactAmount(label:event.show["status"].text == "cancelled" ? "Saldo histórico" : balance.number < 0 ? "Saldo a favor" : "Saldo por cobrar",
                                  amount:balance.isNull ? "Por calcular" : CRMFields.money(abs(balance.number)),
                                  settled:!balance.isNull && balance.number == 0)
             }

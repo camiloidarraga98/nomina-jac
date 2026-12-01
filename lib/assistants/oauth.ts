@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto';
 import { randomToken, tokenHash } from '../payroll-auth-crypto';
 import { AccessError, adminSession, authorizePath, checkOrigin, commonHeaders, fields, formBody, json, liveConnections,
   manager, newAccessToken, now, originFor, registerPath, selectScopes, single, tokenPath } from './access';
-import { scopes, scopeLabels, type Scope } from './catalog';
-import { escapeHtml as esc, go, page, signIn } from './portal';
+import { cancellationScope, scopes, scopeLabels, type Scope } from './catalog';
+import { cancellationField, escapeHtml as esc, go, page, signIn } from './portal';
 import { acceptsRedirect, clientMethods, manualClientId, oauthCors, oauthError, readRegistration, tokenClient, type PresentedClient } from './registration';
 
 export function metadata(origin:string, server:boolean, automatic:boolean) {
@@ -30,14 +30,15 @@ function oauthRedirect(uri:string, state:string, key:string, value:string) {
 }
 
 function consentPage(name:string, uri:string, allowed:Scope[], automatic:boolean) {
-  const options=allowed.map(s=>`<label><input type="checkbox" name="scope" value="${s}" checked> ${esc(scopeLabels[s])}</label>`).join('');
-  const permissionFields=automatic ? `<fieldset><legend>Áreas que puede consultar</legend><div class="checks">${options}</div></fieldset>
+  const reads=allowed.filter(s=>s!==cancellationScope);
+  const options=reads.map(s=>`<label><input type="checkbox" name="scope" value="${s}" checked> ${esc(scopeLabels[s])}</label>`).join('');
+  const permissionFields=automatic ? `${reads.length?`<fieldset><legend>Áreas que puede consultar</legend><div class="checks">${options}</div></fieldset>`:''}
     <label>Vigencia<select class="field" name="days"><option value="30">30 días</option><option value="7">7 días</option><option value="90">90 días</option></select></label>`
-    : `<ul>${allowed.map(s=>`<li>${esc(scopeLabels[s])}</li>`).join('')}</ul>`;
+    : reads.length?`<ul>${reads.map(s=>`<li>${esc(scopeLabels[s])}</li>`).join('')}</ul>`:'';
   return page('Autorizar conexión', `<section><h2>${esc(name)}</h2>
-    <p>El chatbot recibirá acceso de lectura. Puedes revocarlo en <strong>Mis conexiones</strong>.</p>
+    <p>Puedes revocar esta conexión en <strong>Mis conexiones</strong>.</p>
     <p>La autorización volverá a <strong>${esc(new URL(uri).host)}</strong>.</p>
-    <form method="post">${permissionFields}<button name="decision" value="allow">Autorizar</button>
+    <form method="post">${permissionFields}${allowed.includes(cancellationScope)?cancellationField:''}<button name="decision" value="allow">Autorizar</button>
     <button class="secondary" name="decision" value="deny">Cancelar</button></form></section>`,200,new URL(uri).origin);
 }
 
@@ -84,7 +85,9 @@ export async function authorize(request:Request, db:D1Database, url:URL, key?:st
 
   const form=await formBody(request);
   if(single(form,'decision')!=='allow')return oauthRedirect(uri,state,'error','access_denied');
-  const selected=registration ? selectScopes(form.getAll('scope'),allowed) : allowed;
+  const reads:string[]=registration?form.getAll('scope'):allowed.filter(s=>s!==cancellationScope);
+  if(reads.includes(cancellationScope))throw new AccessError(400,'Selecciona la cancelación en Acciones.');
+  const selected=selectScopes([...reads,...(single(form,'cancel_events')==='yes'?[cancellationScope]:[])],allowed);
   const permissions=selected.join(' '), code='jac_code_'+randomToken();
   const steps=[db.prepare('DELETE FROM jac_assistant_codes WHERE expires_at<=unixepoch()')];
   if(registration){

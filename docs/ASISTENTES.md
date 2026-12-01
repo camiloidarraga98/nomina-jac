@@ -19,6 +19,12 @@ El servidor publica el documento de recurso protegido en `/.well-known/oauth-pro
 
 Si el chatbot hace las solicitudes directamente desde el navegador, registra su origen HTTPS en **Acceso directo desde un navegador**. Para OAuth se propone el origen de la URL de retorno. Cada conexión admite 120 consultas por minuto.
 
+## Cancelar un evento desde el chatbot
+
+Al conectar o volver a autorizar el MCP, selecciona **Shows y cartera comercial** para buscar el evento y activa **Acciones → Cancelar eventos del CRM**. Si usas una clave manual, selecciona esta acción al crear la conexión. La opción **Todas las áreas actuales** concede los permisos de lectura.
+
+Por ejemplo, escribe «Quiero cancelar el show de [municipio] del [fecha]. Muéstrame el evento antes de confirmar». El chatbot consulta `jac_shows`, presenta el nombre y la fecha con `jac_preparar_cancelacion` y espera tu confirmación antes de ejecutar `jac_cancelar_evento`. Si la ficha cambia o pasan cinco minutos, vuelve a mostrarte los datos actuales. JAC registra el administrador y la conexión que hicieron la cancelación.
+
 ## Una plataforma con API o acciones personalizadas
 
 Importa el [esquema OpenAPI 3.1](https://jhonalexcastano.com/api/asistentes/v1/openapi.json) y configura autenticación HTTP Bearer con la clave de esa conexión.
@@ -53,4 +59,4 @@ Los resultados están en `datos`. Cuando `next_offset` es un número, úsalo com
 | Fotografía | Catálogo de carpetas y archivos de la colección activa |
 | Música | Títulos y secciones de las pistas publicadas |
 
-Los importes se expresan en COP. La conciliación bancaria y la cartera comercial corresponden a dos registros de un mismo negocio y sumarlos puede duplicar un pago. El conector entrega datos de consulta. Las operaciones de edición y los archivos privados, incluidos los retratos de marcación, se gestionan dentro de JAC.
+Los importes se expresan en COP. La conciliación bancaria y la cartera comercial corresponden a dos registros de un mismo negocio y sumarlos puede duplicar un pago. El conector permite consultas y ofrece la cancelación de eventos con autorización específica. Los archivos privados, incluidos los retratos de marcación, se gestionan dentro de JAC.

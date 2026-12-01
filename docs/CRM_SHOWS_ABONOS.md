@@ -42,7 +42,7 @@ Los comprobantes se abren directamente desde JAC y requieren sesión activa de a
 
 ## Abonos y shows desde el listado
 
-**Registrar abono** aparece arriba del CRM. Selecciona el show, registra valor/fecha/observación y adjunta comprobantes, sin abrir primero su cuenta. El selector incluye los shows activos de hoy en adelante del rango consultado, independientemente del texto de búsqueda. Los que aún no tienen precio aparecen deshabilitados con una indicación para registrarlo. La opción anterior dentro de cada cuenta sigue disponible.
+**Registrar abono** permite elegir un próximo show o pulsar **Buscar en eventos anteriores** para buscar por evento, municipio o empresario. Registra la fecha en que recibiste el pago, el valor y su comprobante. También puedes abrir la ficha desde **Mostrar eventos anteriores** y pulsar **Registrar abono**. Si falta el precio de venta, regístralo primero en la ficha. Un pago posterior al show actualiza su cartera y conserva la fecha original del evento. Los indicadores de próximos shows se calculan sobre su rango habitual.
 
 **Crear show** abre un formulario completo para Camilo y `jac`: nombre, una **Fecha del evento**, todo el día u horas de Colombia, lugar y descripción compartida; valor de venta, empresario, observaciones internas y condición promocional; primer abono opcional con fecha, valor y PDF/JPG/PNG. Los shows se crean para un único día. En todo el día, JAC convierte internamente el fin al día siguiente exclusivo que requiere Google. Si eliges horas, el fin debe ser posterior al inicio dentro de la misma fecha de Colombia.
 
@@ -59,6 +59,12 @@ El primer abono utiliza la misma autorización, validación de archivos, suma at
 Al crear una quincena nueva, web e iPhone reciben automáticamente los shows activos, presentes en Calendar y con precio, dentro de las fechas del período. Se copia el precio, la condición promocional y el vínculo al CRM. Se cargan músicos/técnica activos y sus tarifas actuales; los recorridos de conductores empiezan con cero kilómetros. Revisa participantes, tarifas y kilómetros antes de liquidar.
 
 Cambiar Calendar, el precio o los abonos no reescribe quincenas existentes ni cierres históricos. Los abonos no son un gasto ni reducen el valor de venta usado por la comisión. Los cálculos de nómina, gastos por show y comisión siguen sus reglas existentes. Un cambio concurrente del CRM durante la creación rechaza el guardado para que se vuelva a revisar, sin una quincena parcialmente creada.
+
+## Cancelar un evento
+
+En **CRM → Shows y abonos**, abre la ficha, selecciona **Cancelar evento** y confirma el nombre y la fecha. Esta acción está disponible para administradores en la web, en la app y en el MCP con el permiso **Cancelar eventos del CRM**. El listado y la ficha de empresario muestran el estado **Cancelado**. La venta y el saldo del evento salen de los totales activos y las nuevas quincenas excluyen ese show.
+
+La ficha conserva el precio histórico, los abonos y sus comprobantes. La cancelación queda registrada con fecha y usuario. Una devolución requiere su propio registro contable. Las quincenas anteriores conservan sus datos. Agenda JAC muestra **Cancelado** en el día y retira el evento de «Próximos». La copia en Google Calendar conserva el título original.
 
 ## Eliminación y sincronización
 

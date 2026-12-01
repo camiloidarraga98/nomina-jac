@@ -23,14 +23,16 @@ export async function crmHistoryHttp(request: Request, db: D1Database): Promise<
     const query = (params.get('q') || '').trim();
     const cursor = params.get('cursor') || '';
     const ignored = params.get('ignored') || '0';
+    const payable = params.get('payable') || '0';
     const position = cursorPattern.exec(cursor);
-    if (query.length > 200 || !['0','1'].includes(ignored) || (cursor && (!position || !validAgendaDate(position[1])))) {
+    if (query.length > 200 || !['0','1'].includes(ignored) || !['0','1'].includes(payable) || (cursor && (!position || !validAgendaDate(position[1])))) {
       return json({error:'Revisa los filtros del historial.'},400);
     }
     const today = agendaDate();
     const conditions = ["source_state <> 'deleted'", 'show_date < ?'];
     const values: string[] = [today];
-    if (ignored === '0') conditions.push("status = 'active'");
+    if (payable === '1') conditions.push("status='active'", 'sale_cents IS NOT NULL', "source_state <> 'deleting'");
+    else if (ignored === '0') conditions.push("status IN ('active','cancelled')");
     if (query) {
       conditions.push(`instr(${searchText}, ?) > 0`);
       values.push(crmSearchKey(query));

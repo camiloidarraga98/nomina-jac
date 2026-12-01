@@ -1,7 +1,7 @@
 // A contact can own the CRM account or just specific reconciled deposits on a show.
 export type RecordKind = 'evento' | 'empresario';
 export type RecordScope = {kind:RecordKind; id:string};
-export type SharedEvent = {id:string; title:string; date:string; city:string; sale:number|null; paid:number|null; balance:number|null; eligible:number};
+export type SharedEvent = {id:string; title:string; date:string; city:string; sale:number|null; paid:number|null; balance:number|null; eligible:number; cancelled?:number};
 export type SharedPayment = {id:string; event:string; date:string; amount:number; ledger:'CRM'|'Conciliación'};
 export type ReceiptOption = {id:string; payment:string; ledger:string; name:string; event:string; date:string; amount:number};
 export type SharedRecord = {name:string; events:SharedEvent[]; payments:SharedPayment[]};
@@ -29,11 +29,11 @@ export async function recordName(db:D1Database, scope:RecordScope) {
 }
 export async function readSharedRecord(db:D1Database, scope:RecordScope, name:string):Promise<SharedRecord> {
  const cte=scopeQuery(scope);
- const extra=scope.kind==='evento'?` UNION ALL SELECT id,data->>'$.name',data->>'$.date',data->>'$.city',NULL,NULL,NULL,1
+ const extra=scope.kind==='evento'?` UNION ALL SELECT id,data->>'$.name',data->>'$.date',data->>'$.city',NULL,NULL,NULL,1,0
  FROM jac_reconciliation_shows WHERE id=(SELECT id FROM scope) AND NOT EXISTS(SELECT 1 FROM links) AND NOT EXISTS(SELECT 1 FROM accounts)`:'';
  const [events,payments]=await db.batch([
-  db.prepare(cte+` SELECT id,title,show_date AS date,municipality AS city,sale_cents/100.0 AS sale,paid_cents/100.0 AS paid,(sale_cents-paid_cents)/100.0 AS balance,(status='active') AS eligible FROM accounts
-   UNION ALL SELECT DISTINCT show_id,title,show_date,city,NULL,NULL,NULL,NOT EXISTS(SELECT 1 FROM jac_crm_shows ignored WHERE ignored.id=links.show_id AND ignored.status='ignored') FROM links WHERE NOT EXISTS(SELECT 1 FROM accounts WHERE id=show_id)`+extra+' ORDER BY date DESC,title,id').bind(scope.id),
+  db.prepare(cte+` SELECT id,title,show_date AS date,municipality AS city,sale_cents/100.0 AS sale,paid_cents/100.0 AS paid,(sale_cents-paid_cents)/100.0 AS balance,(status='active') AS eligible,(status='cancelled') AS cancelled FROM accounts
+   UNION ALL SELECT DISTINCT show_id,title,show_date,city,NULL,NULL,NULL,coalesce((SELECT status='active' FROM jac_crm_shows WHERE id=links.show_id),1),coalesce((SELECT status='cancelled' FROM jac_crm_shows WHERE id=links.show_id),0) FROM links WHERE NOT EXISTS(SELECT 1 FROM accounts WHERE id=show_id)`+extra+' ORDER BY date DESC,title,id').bind(scope.id),
   db.prepare(cte+' SELECT id,event,date,amount,ledger FROM payments ORDER BY date DESC,id').bind(scope.id)
  ]);
  return {name,events:events.results as SharedEvent[],payments:payments.results as SharedPayment[]};

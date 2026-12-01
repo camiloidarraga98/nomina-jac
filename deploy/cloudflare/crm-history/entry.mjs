@@ -4,8 +4,8 @@ import {crmHistoryHttp,crmHistoryPath,payrollRoute} from './crm-history-api.mjs'
 import browser from './crm-history-browser.mjs';
 export * from './jac-siigo-entry.mjs';
 
-const scriptPath='/assets/jac-crm-show-history-v1.js';
-const loaderPath='/assets/jac-crm-show-history-loader-v1.js';
+const scriptPath='/assets/jac-crm-show-history-v2.js';
+const loaderPath='/assets/jac-crm-show-history-loader-v2.js';
 const loader=`(()=>{function load(){const f=document.querySelector('.crm .crm-filters');if(!f)return;observer.disconnect();if(f.querySelector('[data-jac-history]'))return;const s=document.createElement('script');s.src='${scriptPath}';document.head.appendChild(s);}const observer=new MutationObserver(load);observer.observe(document.body,{childList:true,subtree:true});load();})();`;
 export default {
   ...application,
@@ -13,7 +13,8 @@ export default {
     if(env.JAC_READY!=='1')return application.fetch(request,env,ctx);
     const path=new URL(request.url).pathname;
     if(path===crmHistoryPath)return crmHistoryHttp(request,env.DB);
-    if(path===loaderPath||path===scriptPath)return new Response(request.method==='GET'?(path===loaderPath?loader:browser):null,{
+    const historyAsset=path.replace(/(jac-crm-show-history(?:-loader)?)-v1\.js$/,'$1-v2.js');
+    if(historyAsset===loaderPath||historyAsset===scriptPath)return new Response(request.method==='GET'?(historyAsset===loaderPath?loader:browser):null,{
       status:['GET','HEAD'].includes(request.method)?200:405,
       headers:{'Content-Type':'application/javascript; charset=utf-8','Cache-Control':'public, max-age=86400','X-Content-Type-Options':'nosniff'}
     });

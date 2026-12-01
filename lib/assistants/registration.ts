@@ -19,10 +19,10 @@ export const oauthError = (type: string, status = 400) => json({error:type}, sta
 
 export function signingReady(key?: string): key is string { return !!key && key.length >= 32; }
 
-function mac(key: string, purpose: string, value: string) {
+export function mac(key: string, purpose: string, value: string) {
   return createHmac('sha256', key).update('jac/external-mcp/v1/' + purpose + '\0' + value).digest('base64url');
 }
-function sameSecret(a: string, b: string) {
+export function sameSecret(a: string, b: string) {
   const left = Buffer.from(a), right = Buffer.from(b);
   return left.length === right.length && timingSafeEqual(left, right);
 }

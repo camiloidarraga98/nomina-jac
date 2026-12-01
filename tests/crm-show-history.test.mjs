@@ -46,6 +46,29 @@ test('historial CRM opcional, paginado y separado de las cuentas vigentes',async
     assert.deepEqual((await (await lookup({q:'%'})).json()).shows,[]);
     assert.equal((await (await lookup({q:'omitido',ignored:'1'})).json()).shows.length,1);
     assert.deepEqual(await current(),before);
+
+    const finished=await insert('Gira anterior',day(-52),{paid:0});
+    await db.prepare('UPDATE jac_crm_shows SET sale_cents=6000000000 WHERE id=?').bind(finished).run();
+    await insert('Gira cancelada',day(-52),{status:'cancelled'});
+    const unpriced=await insert('Gira sin precio',day(-52));
+    await db.prepare('UPDATE jac_crm_shows SET sale_cents=NULL WHERE id=?').bind(unpriced).run();
+    await insert('Gira eliminándose',day(-52),{state:'deleting'});
+    const findPayable=()=>lookup({q:'gira',payable:'1'}).then(r=>r.json());
+    assert.deepEqual((await findPayable()).shows.map(s=>s.id),[finished]);
+    assert.equal((await lookup({payable:'x'})).status,400);
+    const pdf=Buffer.from('%PDF-1.4\nComprobante ficticio\n%%EOF');
+    const record={id:randomUUID(),showId:finished,amount:20_000_000,paymentDate:today,note:'',files:[{filename:'Prueba.pdf',data:pdf.toString('base64')}]};
+    const pay=()=>fetch(origin+'/api/crm',{method:'POST',headers:{...headers,Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({action:'addPayment',record})});
+    for(let i=0;i<2;i++){
+      const posted=await pay();assert.equal(posted.status,200,await posted.text());
+    }
+    const account=await (await fetch(origin+'/api/crm?id='+finished,{headers})).json();
+    assert.equal(account.show.showDate,day(-52));assert.equal(account.show.paid,20_000_000);assert.equal(account.show.balance,40_000_000);
+    assert.equal(account.payments.length,1);assert.equal(account.payments[0].paymentDate,today);
+    const receipt=await fetch(origin+'/api/crm/file?id='+record.id+'&file='+account.payments[0].files[0].id,{headers});
+    assert.equal(receipt.status,200);assert.deepEqual(Buffer.from(await receipt.arrayBuffer()),pdf);
+    assert.equal((await findPayable()).shows[0].balance,account.show.balance);
+    assert.deepEqual(await current(),before);
     await db.prepare("UPDATE payroll_users SET permissions='[]' WHERE id='crmtest'").run();
     assert.equal((await lookup()).status,403);
   } finally {await f.close();}

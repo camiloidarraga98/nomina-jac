@@ -114,7 +114,7 @@ async function fetchEvents(c:CalendarConfig,token:string,from:string,to:string):
  }
  throw new CalendarFailure('Este período tiene demasiados eventos. Revisa el calendario en Google.',502);
 }
-export async function readAgenda(month?:string,options:{monthOnly?:boolean}={}){
+export async function readAgenda(month?:string,options:{monthOnly?:boolean;forCrmSync?:boolean}={}){
  if(month!==undefined&&!/^(19|20|21)\d\d-(0[1-9]|1[0-2])$/.test(month))throw new CalendarFailure('Selecciona un mes válido.');
  const grid=agendaMonth(month),today=agendaDate(),until=addAgendaDays(today,90),connection=await agendaConnection(),c=await calendarConfig();
  if((c?.version??0)!==connection.revision)throw new CalendarFailure('La conexión cambió. Actualiza Agenda.',409);
@@ -122,6 +122,15 @@ export async function readAgenda(month?:string,options:{monthOnly?:boolean}={}){
  if(connection.connected&&connection.selected&&c){
   const token=await accessToken(c);
   [monthEvents,upcoming]=await Promise.all([events(c,token,grid.from,grid.to),options.monthOnly?Promise.resolve([]):events(c,token,new Date().toISOString(),until+'T00:00:00-05:00')]);
+  if(!options.forCrmSync && (monthEvents.length || upcoming.length)){
+   const ids=[...new Set([...monthEvents,...upcoming].map(event=>event.id))];
+   const rows=await database().prepare(`SELECT event_id FROM jac_crm_shows
+     WHERE calendar_id=? AND status='cancelled' AND event_id IN (SELECT value FROM json_each(?))`)
+     .bind(c.calendar_id,JSON.stringify(ids)).all<{event_id:string}>();
+   const cancelled=new Set(rows.results.map(row=>row.event_id));
+   monthEvents=monthEvents.map(event=>cancelled.has(event.id)?{...event,title:'Cancelado · '+event.title,editable:false}:event);
+   upcoming=upcoming.filter(event=>!cancelled.has(event.id));
+  }
   if(connection.writeAuthorized&&!options.monthOnly)canEditEvents=(await selectedCalendarAccess(c,token));
   const current=await calendarConfig();if(!current||current.version!==c.version||current.credentials!==c.credentials)throw new CalendarFailure('La selección del calendario cambió. Actualiza Agenda.',409);
  }

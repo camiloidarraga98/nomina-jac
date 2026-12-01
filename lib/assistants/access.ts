@@ -22,8 +22,10 @@ export const adminSession = `SELECT u.id,u.version ${activeSession} AND ${manage
 export const liveConnections = `FROM jac_assistant_connections g JOIN payroll_users u ON u.id=g.user_id AND u.version=g.user_version
   WHERE g.revoked_at IS NULL AND g.expires_at>unixepoch() AND ${adminUser}`;
 const liveAccess = `${liveConnections} AND g.token_hash=? AND g.token_until>unixepoch()`;
-export const scopedOwner = `SELECT g.user_id ${liveAccess}
+export const scopedGrant = `${liveAccess}
   AND instr(' '||g.token_scopes||' ',' '||?||' ')>0 AND instr(' '||g.scopes||' ',' '||?||' ')>0`;
+
+export const scopedOwner = 'SELECT g.user_id '+scopedGrant;
 
 export class AccessError extends Error {
   constructor(public status:number, message:string) { super(message); }

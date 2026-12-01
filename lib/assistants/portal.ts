@@ -1,7 +1,7 @@
 import { randomToken, tokenHash } from '../payroll-auth-crypto';
 import { AccessError, adminSession, base, callbackUrl, checkOrigin, commonHeaders, fields, formBody, manager, newAccessToken,
   now, originFor, portal, selectScopes, single } from './access';
-import { scopeLabels, scopes, type Scope } from './catalog';
+import { cancellationScope, readScopes, scopeLabels, type Scope } from './catalog';
 
 export const escapeHtml=(value:unknown)=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 export function page(title:string,body:string,status=200,formOrigin='') {
@@ -24,6 +24,7 @@ export const go=(path:string)=>new Response(null,{status:303,headers:{...commonH
 export const signIn=(url:URL)=>go('/acceso?returnTo='+encodeURIComponent(url.pathname+url.search));
 const date=(seconds:number)=>new Intl.DateTimeFormat('es-CO',{dateStyle:'medium',timeZone:'America/Bogota'}).format(seconds*1000);
 type Connection={id:string;name:string;kind:string;scopes:string;expires_at:number;user_version:number;redirect_uri:string|null;revoked_at:number|null};
+export const cancellationField=`<fieldset><legend>Acciones</legend><label><input type="checkbox" name="cancel_events" value="yes"> ${scopeLabels[cancellationScope]}</label></fieldset>`;
 const names=(s:string)=>fields(s).map(k=>scopeLabels[k as Scope]).filter(Boolean).join(' · ');
 function dashboard(origin:string,grants:Connection[],version:number) {
   const list=grants.map(g=>{
@@ -35,10 +36,10 @@ function dashboard(origin:string,grants:Connection[],version:number) {
       ${g.kind==='oauth'?`<p>ID de cliente <code>${escapeHtml(g.id)}</code><br>Retorno <code>${escapeHtml(g.redirect_uri)}</code></p>`:''}
       ${active?`<form method="post"><input type="hidden" name="action" value="revoke"><input type="hidden" name="id" value="${escapeHtml(g.id)}"><button class="secondary">Revocar acceso</button></form>`:''}</article>`;
   }).join('');
-  const checkboxes=scopes.map(k=>`<label><input type="checkbox" name="scope" value="${k}"> ${scopeLabels[k]}</label>`).join('');
+  const checkboxes=readScopes.map(k=>`<label><input type="checkbox" name="scope" value="${k}"> ${scopeLabels[k]}</label>`).join('');
   return page('Conexiones para asistentes',`
     <section><h2>Conectar un chatbot</h2><p>Copia esta dirección en la opción de agregar un servidor MCP de tu chatbot.</p>
-    <code class="credential">${origin}/mcp</code><p>Elige OAuth y pulsa Conectar. JAC te mostrará el destino y te pedirá elegir las áreas que el chatbot podrá consultar.</p></section>
+    <code class="credential">${origin}/mcp</code><p>Elige OAuth y pulsa Conectar. JAC te mostrará el destino y te pedirá elegir las áreas de consulta y las acciones que autorizas.</p></section>
     <h2>Mis conexiones</h2>${list||'<p>Aún no has autorizado ningún chatbot.</p>'}
     <section><details><summary>Configuración manual para API u OAuth</summary>
     <p>Si el chatbot pide una clave, un ID de cliente o un <a href="${base}/openapi.json">esquema OpenAPI</a>, crea aquí su conexión.</p>
@@ -48,7 +49,7 @@ function dashboard(origin:string,grants:Connection[],version:number) {
     <label>URL de retorno para OAuth<input class="field" type="url" name="redirect" placeholder="Copia la URL exacta que indica el chatbot"></label>
     <details><summary>Acceso directo desde un navegador</summary><label>Origen web autorizado<input type="url" class="field" name="browser_origin" placeholder="https://mi-asistente.example"></label><small>Opcional. Para OAuth se usa el origen de la URL de retorno si dejas este campo vacío.</small></details>
     <fieldset><legend>Acceso de lectura</legend><label><input type="radio" name="access" value="selected" checked> Solo las áreas que marque</label>
-    <div class="checks">${checkboxes}</div><label><input type="radio" name="access" value="all"> Todas las áreas actuales</label></fieldset>
+    <div class="checks">${checkboxes}</div><label><input type="radio" name="access" value="all"> Todas las áreas actuales</label></fieldset>${cancellationField}
     <label>Vigencia<select class="field" name="days"><option value="30">30 días</option><option value="7">7 días</option><option value="90">90 días</option></select></label>
     <button>Crear conexión</button></form></details></section>`);
 }
@@ -75,7 +76,9 @@ export async function management(request:Request,db:D1Database,url:URL) {
   if(!name||name.length>80||!['key','oauth'].includes(kind)||![7,30,90].includes(days)) throw new AccessError(400,'Revisa el nombre, el tipo y la vigencia.');
   const access=single(form,'access');
   if(!['selected','all'].includes(access)) throw new AccessError(400,'Elige el acceso de lectura.');
-  const selected=selectScopes(access==='all'?scopes:form.getAll('scope')).join(' ');
+  const reads:string[]=access==='all'?readScopes:form.getAll('scope');
+  if(reads.includes(cancellationScope))throw new AccessError(400,'Selecciona la cancelación en Acciones.');
+  const selected=selectScopes([...reads,...(single(form,'cancel_events')==='yes'?[cancellationScope]:[])]).join(' ');
   const uri=kind==='oauth'?callbackUrl(single(form,'redirect').trim()):null;
   const web=single(form,'browser_origin').trim(),browserOrigin=web?new URL(callbackUrl(web)).origin:uri?new URL(uri).origin:'';
   if(web && web!==browserOrigin && web!==browserOrigin+'/') throw new AccessError(400,'El origen web contiene solo protocolo, dominio y puerto.');

@@ -92,6 +92,7 @@ function EventCard({event, api, openShow}: {event:ContactEvent; api:CrmRequest; 
   const id = useId(), {show} = event;
   const balance = show?.balance;
   const status = show?.sourceState === 'deleted' ? 'Eliminado' : show?.sourceState === 'deleting' ? 'Eliminación en curso'
+    : show?.status === 'cancelled' || event.reconciliation?.cancelled ? 'Cancelado'
     : show?.status === 'ignored' || event.reconciliation?.ignored ? 'Ignorado' : '';
   return <article className="contact-event-card" aria-label={event.title}>
     <div className="contact-event-row" onClick={e=>{
@@ -103,7 +104,7 @@ function EventCard({event, api, openShow}: {event:ContactEvent; api:CrmRequest; 
         ? <button type="button" className="contact-event-open" onClick={()=>openShow({id:event.id})}>{event.title}</button>
         : <a className="contact-event-open" href={'/crm/reconciliation?origen=empresarios&show='+encodeURIComponent(event.id)} target="_blank" rel="noopener">{event.title}</a>}</h3>{event.city && <p>{event.city}</p>}{status && <small>{status}</small>}</div>
       <div className="contact-event-value"><small>Precio de venta</small><strong>{show?.sale == null ? 'Pendiente de precio' : crmMoney(show.sale)}</strong></div>
-      <div className={'contact-event-value' + (balance === 0 ? ' is-settled' : '')}><small>{balance != null && balance < 0 ? 'Saldo a favor' : 'Saldo por cobrar'}</small>
+      <div className={'contact-event-value' + (balance === 0 ? ' is-settled' : '')}><small>{status === 'Cancelado' ? 'Saldo histórico' : balance != null && balance < 0 ? 'Saldo a favor' : 'Saldo por cobrar'}</small>
         <strong>{balance === 0 && <span aria-hidden="true">✓ </span>}{balance == null ? 'Por calcular' : crmMoney(Math.abs(balance))}</strong></div>
       <button type="button" className="contact-link contact-payment-toggle" aria-expanded={expanded} aria-controls={id}
         onClick={()=>setExpanded(!expanded)}>{expanded ? 'Ocultar abonos' : 'Ver abonos'} <span aria-hidden="true">{expanded ? '⌄' : '›'}</span></button>
@@ -154,7 +155,7 @@ export function ContactEvents({shows, reconciliationEvents = [], api, openShow}:
         <div><small>Saldo total por cobrar</small><strong>{allUnpriced ? 'Por calcular' : crmMoney(view.pending)}</strong></div>
       </div>
       {view.priced > 0 && view.unpriced > 0 && <p className="contact-price-note">{view.unpriced === 1 ? '1 evento sin precio' : view.unpriced + ' eventos sin precio'}</p>}
-      {scope === 'all' && view.excluded > 0 && <p className="contact-price-note">Los totales excluyen los eventos ignorados o eliminados.</p>}
+      {scope === 'all' && view.excluded > 0 && <p className="contact-price-note">Los totales excluyen los eventos cancelados, ignorados o eliminados.</p>}
       {view.events.length ? <div className="contact-event-list">{view.events.map(event=><EventCard key={event.id} event={event} api={api} openShow={openShow}/>)}</div>
         : <p className="contact-empty">{scope === 'active' ? 'Sin eventos próximos.' : 'Sin eventos vinculados.'}
           {scope === 'active' && views.all.events.length > 0 && <button type="button" className="contact-link" onClick={()=>setScope('all')}>Ver todos los eventos</button>}</p>}

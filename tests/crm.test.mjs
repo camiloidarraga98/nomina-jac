@@ -181,3 +181,49 @@ test('fallo dentro de la transacción revierte ficha y show; reintento recupera 
  assert.equal(r.status,502);assert.equal(sql.prepare('SELECT count(*) n FROM jac_crm_contacts WHERE name=?').get(name).n,0);assert.equal(sql.prepare('SELECT count(*) n FROM jac_crm_shows WHERE entrepreneur=?').get(name).n,0);
  r=await api(token,'createShow',{record});assert.equal(r.status,200,r.body.error);assert.ok(r.body.show.contactId);assert.equal(calendarWrites,before+1);assert.equal(sql.prepare('SELECT count(*) n FROM jac_crm_contacts WHERE name=?').get(name).n,1);
 });
+
+test('cancelar afecta solo al show confirmado y conserva abonos, comprobantes e historial al resincronizar',async()=>{
+ const {show,token,eventId}=await deletionFixture('cancelación comercial',true);
+ const record={id:show.id,version:show.version};
+ const detail=()=>api(token,undefined,{},'/api/crm?id='+show.id);
+ const before=(await detail()).body;
+ const cancel=(actor=token,value=record)=>api(actor,'cancelShow',{record:value});
+ assert.equal((await cancel(await m.makeSession(reader))).status,403);
+ assert.equal((await api(token,'cancelShow',{record},'/api/crm','https://otro.example.invalid')).status,403);
+ assert.equal((await cancel(token,{...record,version:record.version+1})).status,409);
+ assert.equal((await detail()).body.show.status,'active');
+ assert.equal((await cancel()).status,200);
+ assert.equal((await cancel()).status,200);
+ const after=(await detail()).body;
+ assert.equal(after.show.status,'cancelled');
+ assert.equal(after.show.version,record.version+1);
+ assert.equal(after.show.paid,before.show.paid);
+ assert.equal(after.show.sale,before.show.sale);
+ assert.deepEqual(after.payments,before.payments);
+ assert.equal(after.payments[0].files.length,1);
+ assert.equal(sql.prepare("SELECT count(*) AS n FROM jac_crm_audit WHERE show_id=? AND action='show-cancelled' AND actor_id=?").get(show.id,owner).n,1);
+ assert.equal((await api(token,'updateShow',{record:{id:show.id,version:after.show.version,sale:20,entrepreneur:'',note:'',status:'active',promotional:false}})).status,409);
+ assert.equal((await api(token,'addPayment',{record:payment(show.id,100)})).status,409);
+ const candidates=await m.importCrmPeriods({periods:[]},{employees:[],periods:[{id:'prueba-cancelacion',start:show.showDate,end:show.showDate,shows:[]}]});
+ assert.ok(!candidates.periods[0].shows.some(s=>s.crmShowId===show.id));
+ assert.equal(createdEvents.get(eventId).summary,show.title);
+ const agenda=await m.readAgenda(show.showDate.slice(0,7));
+ assert.equal(agenda.events.find(e=>e.id===eventId)?.title,'Cancelado · '+show.title);
+ assert.ok(!agenda.upcoming.some(e=>e.id===eventId));
+ assert.equal((await api(token,'syncCalendar',{month:show.showDate.slice(0,7)})).status,200);
+ createdEvents.delete(eventId);
+ assert.equal((await api(token,'syncCalendar',{month:show.showDate.slice(0,7)})).status,200);
+ assert.equal((await detail()).body.show.version,after.show.version);
+});
+
+test('la revocación entre confirmación y escritura no cancela el evento',async()=>{
+ const {show}=await deletionFixture('permiso de cancelación');
+ const token=await m.makeSession(delegate);
+ batchHook=async rows=>{
+  if(rows.some(q=>q.text.includes("SET status='cancelled'"))) await m.revokeSession(token);
+ };
+ try {
+  assert.equal((await api(token,'cancelShow',{record:{id:show.id,version:show.version}})).status,403);
+ } finally { batchHook=null; }
+ assert.equal(sql.prepare('SELECT status FROM jac_crm_shows WHERE id=?').get(show.id).status,'active');
+});

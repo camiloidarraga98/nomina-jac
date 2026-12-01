@@ -28,7 +28,7 @@ export function contactEventsForScope(shows: CrmShow[], reconciliation: ContactR
   }
   const events = [...byId.values()].filter(event => scope === 'all' || (
     validAgendaDate(event.date) && event.date > today &&
-    (!event.show || currentAccount(event.show)) && !event.reconciliation?.ignored
+    (!event.show || currentAccount(event.show)) && !event.reconciliation?.ignored && !event.reconciliation?.cancelled
   ));
   events.sort((a, b) => {
     const byDate = a.date.localeCompare(b.date);
@@ -38,7 +38,7 @@ export function contactEventsForScope(shows: CrmShow[], reconciliation: ContactR
   let sales = 0, paid = 0, pending = 0, reconciled = 0;
   let priced = 0, unpriced = 0, excluded = 0;
   for (const event of events) {
-    if (event.show ? !currentAccount(event.show) : event.reconciliation?.ignored) excluded++;
+    if (event.show ? !currentAccount(event.show) : event.reconciliation?.ignored || event.reconciliation?.cancelled) excluded++;
     else if (event.show?.sale == null) unpriced++;
     else priced++;
     if (event.show && currentAccount(event.show)) {

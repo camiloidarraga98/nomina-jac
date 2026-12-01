@@ -4,7 +4,7 @@ import {prepareCrmDeletion,deleteCrmShow} from '@/lib/crm-delete';
 import {createCrmShow} from '@/lib/crm-create';
 import {payrollUser,payrollHeaders} from '@/lib/payroll-access';
 import {agendaDate} from '@/lib/calendar-core';
-import {crmFeed,crmShowDetail,syncCrmMonth,updateCrmShow,addCrmPayment,voidCrmPayment,paymentShowID,guardActive} from '@/lib/crm-store';
+import {crmFeed,crmShowDetail,syncCrmMonth,updateCrmShow,addCrmPayment,voidCrmPayment,paymentShowID,guardActive,cancelCrmShow} from '@/lib/crm-store';
 import {crmGuard} from '@/lib/crm-access';
 import {CrmFailure,canCrm} from '@/lib/crm-core';
 import {syncCrmSheet,createCrmSheet,disconnectCrmSheets} from '@/lib/crm-sheets';
@@ -22,6 +22,7 @@ export async function POST(req:Request){const u=await payrollUser();if(!u||u.leg
   if(body.action==='linkPayroll'){await linkCrmPayroll(u,body.record,guard);return reply({ok:true});}
   if(body.action==='saveContact')return reply(await saveCrmContact(u,body.record,guard));
   if(body.action==='addContactFiles')return reply(await addCrmContactFiles(u,body.record,guard));
+  if(body.action==='cancelShow')return reply(await cancelCrmShow(u,body.record,guard));
   if(body.action==='prepareDeleteShow')return reply(await prepareCrmDeletion(u,body.record,guard));
   if(body.action==='deleteShow')return reply(await deleteCrmShow(u,body.record,guard));
   if(body.action==='createShow'){const result=await createCrmShow(u,body.record,guard);waitUntil(syncCrmSheet(guard).catch(()=>({synced:0})));return reply(result);}

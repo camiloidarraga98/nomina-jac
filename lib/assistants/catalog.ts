@@ -1,6 +1,8 @@
 import { hasAccountingIdentification } from '../reconciliation-status';
 
+export const cancellationScope = 'cancelar_eventos';
 export const scopeLabels = {
+  [cancellationScope]: 'Cancelar eventos del CRM',
   shows: 'Shows y cartera comercial', abonos: 'Conciliación bancaria',
   empresarios: 'Empresarios', contratos: 'Contratos', prospectos: 'Prospectos',
   agenda: 'Agenda de Google Calendar', asistencia: 'Asistencia del equipo',
@@ -9,6 +11,7 @@ export const scopeLabels = {
 } as const;
 export type Scope = keyof typeof scopeLabels;
 export const scopes = Object.keys(scopeLabels) as Scope[];
+export const readScopes = scopes.filter(scope=>scope!==cancellationScope);
 export type Row = Record<string, unknown>;
 export type Resource = {
   scope: Scope; title: string; description: string;
