@@ -867,6 +867,29 @@ struct CRMContactView:View {
         if let error{InlineError(message:error)}
         Section("Empresario") {ForEach([("company","Empresa"),("phone","Teléfono"),("email","Correo"),("city","Ciudad")],id:\.0){k,t in LabeledContent(t,value:data["contact"][k].text.isEmpty ? "Sin registrar":data["contact"][k].text)};if !data["contact"]["note"].text.isEmpty{Text(data["contact"]["note"].text)};Button("Editar empresario"){editor=CRMEditorRequest(kind:.contact,record:data["contact"])}.disabled(store.isOffline || data.isNull).accessibilityIdentifier("crm.contact.edit")}
         Section("Shows y cuentas") {ForEach(data["shows"].crmItems){s in NavigationLink{CRMShowView(id:s.id).environmentObject(crm)}label:{CRMShowRow(show:s.value)}}}
+        if !data["reconciliationEvents"].elements.isEmpty {
+            Section("Eventos de conciliación") {
+                ForEach(data["reconciliationEvents"].crmItems) { event in
+                    let payments = event.value["payments"].crmItems
+                    DisclosureGroup {
+                        if payments.isEmpty {
+                            Text("Este evento aún no tiene abonos vinculados a este empresario.").foregroundStyle(.secondary)
+                        }
+                        ForEach(payments) { payment in
+                            LabeledContent(payment.value["date"].text, value: CRMFields.money(payment.value["amount"].number))
+                        }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(event.value["title"].text)
+                            Text([event.value["date"].text, event.value["city"].text,
+                                  payments.count == 1 ? "1 abono" : "\(payments.count) abonos"]
+                                .filter { !$0.isEmpty }.joined(separator: " · "))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        }
         Section("Contratos y documentos") {CRMFilesView(owner:id,files:data["files"],version:Int(data["contact"]["version"].number),contact:true);Button("Adjuntar documentos"){editor=CRMEditorRequest(kind:.contracts,record:data["contact"])}.disabled(store.isOffline || data.isNull).accessibilityIdentifier("crm.contact.files")}
     }.onChange(of:crm.denied){_,denied in if denied {editor=nil;data = .null}}.jacSurface().navigationTitle(data["contact"]["name"].text.isEmpty ? "Empresario":data["contact"]["name"].text).jacInlineTitle().task{await load()}.refreshable{await load()}.sheet(item:$editor,onDismiss:{Task{await load()}}){CRMEditor(request:$0).environmentObject(crm)} }
     private func load() async {let q=["view":"contact","id":id];if data.isNull,let saved=crm.cached(q){data=saved};do{data=try await crm.read(q);error=nil}catch{self.error=store.reportReadFailure(error)}}

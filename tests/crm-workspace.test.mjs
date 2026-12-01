@@ -25,3 +25,58 @@ test('revocar sesión antes del batch o durante subida no guarda planes ni publi
 test('vincular revisa la revisión de nómina dentro del batch y evita un vínculo a datos obsoletos',async()=>{const id=crypto.randomUUID();db.prepare("INSERT INTO jac_crm_shows(id,calendar_id,event_id,title,municipality,show_date,created_at,updated_at) VALUES(?,'fixture',?,'Ficticio','Pereira','2026-10-20','fixture','fixture')").run(id,id);state.periods[0].shows.push({id:'racy-legacy-show',name:'Ficticio',date:'2026-10-20',sale:100,participants:[]});writeState();batchHook=async rows=>{if(rows.some(q=>q.sql.startsWith('INSERT INTO jac_crm_plans'))){batchHook=null;db.prepare("UPDATE payroll_state SET version=version+1 WHERE id='jac'").run();}};try{assert.equal((await api('linkPayroll',{showId:id,version:0,periodId:'legacy-period',payrollShowId:'racy-legacy-show'})).status,409);}finally{batchHook=null;}assert.equal(db.prepare('SELECT count(*) n FROM jac_crm_payroll_links WHERE show_id=?').get(id).n,0);assert.equal(db.prepare('SELECT count(*) n FROM jac_crm_plans WHERE show_id=?').get(id).n,0);});
 
 test('dos envíos simultáneos del mismo contrato publican un único adjunto',async()=>{const id=crypto.randomUUID();assert.equal((await api('saveContact',{...contact,id,version:0})).status,200);const record={id:crypto.randomUUID(),contactId:id,version:1,files:[{filename:'Contrato simultáneo ficticio.pdf',data:proof}]};batchHook=async rows=>{if(rows.some(q=>q.sql.startsWith('UPDATE jac_crm_contacts'))){batchHook=null;assert.equal((await api('addContactFiles',record)).status,200);}};try{assert.equal((await api('addContactFiles',record)).status,409);}finally{batchHook=null;}assert.equal((await api('addContactFiles',record)).status,200);const result=await api(null,null,'?view=contact&id='+id);assert.equal(result.body.files.length,1);assert.equal(db.prepare('SELECT count(*) n FROM jac_crm_contact_uploads WHERE contact_id=?').get(id).n,1);});
+
+test('el directorio recupera los vínculos históricos, respeta la identidad de la ficha y no suma abonos a las cuentas del CRM',async()=>{
+ const migration=await readFile('drizzle/0051_reconciliation_contact_directory.sql','utf8');
+ const fixture=new DatabaseSync(':memory:');
+ try {
+  for(const file of(await readdir('drizzle')).filter(f=>f.endsWith('.sql')&&f<'0051').sort())fixture.exec(await readFile('drizzle/'+file,'utf8'));
+  const existing=crypto.randomUUID();
+  fixture.prepare("INSERT INTO jac_crm_contacts(id,name,phone,created_at,updated_at) VALUES(?,'José Pérez','ficticio','antes','antes')").run(existing);
+  const show=fixture.prepare("INSERT INTO jac_reconciliation_shows(id,data,created_by,created_at) VALUES(?,?,'fixture','antes')");
+  show.run('historical-1',JSON.stringify({name:'Festival ficticio',entrepreneur:'JOSE   PEREZ',date:'2024-05-01',city:'Cali'}));
+  show.run('historical-2',JSON.stringify({name:'Fiesta ficticia',entrepreneur:'Empresaria Histórica',date:'2023-02-01',city:'Bogotá'}));
+  const addPayment=fixture.prepare("INSERT INTO jac_reconciliation_payments(id,import_id,source_key,original,annotation,created_at,updated_at) VALUES(?,'fixture',?,?,?,'antes','antes')");
+  function payment(id,showId,entrepreneur){
+   addPayment.run(id,id,JSON.stringify({date:'2025-01-10',amount:1.25,thirdParty:'Un tercero contable'}),JSON.stringify({showId,entrepreneur,payer:'Otro pagador'}));
+  }
+  payment('p1','historical-1','jose\u0301 pérez');payment('p2','historical-1','');payment('p3','historical-1','Otro empresario');
+  payment('p4','','Sin evento');payment('p5','id-inexistente','Referencia huérfana');
+  const before=fixture.prepare('SELECT * FROM jac_reconciliation_payments ORDER BY id').all();
+  fixture.exec(migration);fixture.exec(migration);
+  assert.equal(fixture.prepare('SELECT count(*) AS n FROM jac_crm_contacts').get().n,3);
+  assert.equal(fixture.prepare("SELECT contact_id FROM jac_crm_reconciliation_names WHERE name='JOSE   PEREZ'").get().contact_id,existing);
+  assert.deepEqual(fixture.prepare('SELECT * FROM jac_reconciliation_payments ORDER BY id').all(),before);
+  assert.equal(fixture.prepare('SELECT count(*) AS n FROM jac_crm_shows').get().n,0);
+  assert.equal(fixture.prepare('SELECT count(*) AS n FROM jac_crm_payments').get().n,0);
+  assert.equal(fixture.prepare('SELECT phone FROM jac_crm_contacts WHERE id=?').get(existing).phone,'ficticio');
+  const addContact=fixture.prepare("INSERT INTO jac_crm_contacts(id,name,created_at,updated_at) VALUES(?,?,'antes','antes')");
+  const first=crypto.randomUUID(),second=crypto.randomUUID();
+  addContact.run(first,'Rocío Ficticia');addContact.run(second,'ROCIO FICTICIA');
+  show.run('histórico-homónimo',JSON.stringify({name:'Show compartido',entrepreneur:'Rocio Ficticia',date:'2025-05-02',city:'Cali'}));
+  assert.equal(fixture.prepare('SELECT contact_id FROM jac_crm_reconciliation_names WHERE name=?').get('Rocio Ficticia').contact_id,null);
+  const crmID=crypto.randomUUID();
+  fixture.prepare("INSERT INTO jac_crm_shows(id,calendar_id,event_id,title,municipality,show_date,entrepreneur,contact_id,created_at,updated_at) VALUES(?,'fixture',?,'Show con ficha','Cali','2025-05-03',?,?,'antes','antes')").run(crmID,crmID,'Rocio Ficticia',second);
+  payment('p6',crmID,'Rocio Ficticia');
+  assert.equal(fixture.prepare('SELECT explicit_contact_id FROM jac_crm_reconciliation_event_links WHERE payment_id=?').get('p6').explicit_contact_id,second);
+  assert.equal(fixture.prepare('SELECT count(*) AS n FROM jac_crm_contacts').get().n,5);
+  assert.deepEqual(fixture.prepare('PRAGMA foreign_key_check').all(),[]);
+ }finally{fixture.close();}
+ const one=crypto.randomUUID(),two=crypto.randomUUID(),historical='historical-'+one;
+ const clean='José Ficticio '+one;
+ await api('saveContact',{id:one,version:0,name:clean,company:'',phone:'',email:'',city:'',note:''});
+ db.prepare("INSERT INTO jac_reconciliation_shows(id,data,created_by,created_at) VALUES(?,?,'fixture','testing')").run(historical,JSON.stringify({name:'Feria histórica',date:'2025-05-01',city:'Cali',entrepreneur:clean.toUpperCase()}));
+ const payment=JSON.stringify({date:'2025-04-01',amount:100.25,thirdParty:'Contabilidad'});
+ db.prepare("INSERT INTO jac_reconciliation_payments(id,import_id,source_key,original,annotation,created_at,updated_at) VALUES(?,'fixture',?,?,?,'testing','testing')").run(two,two,payment,JSON.stringify({showId:historical,entrepreneur:clean}));
+ const detail=()=>api(null,null,'?view=contact&id='+one);
+ const data=(await detail()).body;
+ assert.deepEqual(data.shows,[]);assert.deepEqual(data.reconciliationEvents,[{id:historical,title:'Feria histórica',date:'2025-05-01',city:'Cali',payments:[{id:two,date:'2025-04-01',amount:100.25}]}]);
+ assert.equal((await api(null,null,'?view=contacts')).body.contacts.filter(c=>c.id===one).length,1);
+ const {id,version,company,phone,email,city,note}=data.contact;
+ assert.equal((await api('saveContact',{id,version,name:'Nombre corregido '+one,company,phone,email,city,note})).status,200);
+ assert.deepEqual((await detail()).body.reconciliationEvents,data.reconciliationEvents);
+ db.prepare('UPDATE jac_reconciliation_payments SET annotation=? WHERE id=?').run(JSON.stringify({showId:historical,entrepreneur:'Otra persona '+two}),two);
+ assert.deepEqual((await detail()).body.reconciliationEvents[0].payments,[]);
+ const other=(await api(null,null,'?view=contacts')).body.contacts.find(c=>c.name==='Otra persona '+two);
+ assert.equal((await api(null,null,'?view=contact&id='+other.id)).body.reconciliationEvents[0].payments.length,1);
+});

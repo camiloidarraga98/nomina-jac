@@ -3,6 +3,7 @@ import {database} from '@/db/raw';
 import {env} from 'cloudflare:workers';
 import {canCrm,CrmFailure,publicCrmShow,type CrmShowRow} from './crm-core';
 import {guardActive} from './crm-store';
+import {contactReconciliationEvents} from './crm-contact-reconciliation';
 import {readPayroll,readPayrollForShows} from './payroll-store';
 import {round} from './payroll';
 import {agendaDate} from './calendar-core';
@@ -49,7 +50,8 @@ export async function saveCrmContact(u:AccessUser,input:unknown,g:CrmGuard){awai
  ]);if(saved[0].meta.changes+saved[1].meta.changes!==1)throw new CrmFailure('La ficha del empresario cambió. Recarga antes de guardar.',409);return {id:p.id};
 }
 export async function crmContactDetail(u:AccessUser,id:string,g:CrmGuard){await authorize(u,g);if(!uuid.safeParse(id).success)throw new CrmFailure('Empresario no disponible.',404);const db=database(),contact=await db.prepare('SELECT id,name,company,phone,email,city,note,version,created_at,updated_at FROM jac_crm_contacts WHERE id=?').bind(id).first<Contact>();if(!contact)throw new CrmFailure('Empresario no disponible.',404);const shows=(await db.prepare('SELECT * FROM jac_crm_shows WHERE contact_id=? ORDER BY show_date DESC,id LIMIT 1001').bind(id).all<CrmShowRow>()).results;if(shows.length>1000)throw new CrmFailure('Esta ficha excede el límite de shows.',413);const files=(await db.prepare("SELECT id,filename,mime_type AS mimeType,size FROM jac_notice_attachments WHERE notice_id=? AND state='ready' ORDER BY rowid").bind('crm-contact:'+id).all<{id:string;filename:string;mimeType:string;size:number}>()).results;
- await authorize(u,g);return {contact,shows:shows.map(publicCrmShow),files};
+ const reconciliationEvents=await contactReconciliationEvents(db,id);
+ await authorize(u,g);return {contact,shows:shows.map(publicCrmShow),reconciliationEvents,files};
 }
 export async function addCrmContactFiles(u:AccessUser,input:unknown,g:CrmGuard){await authorize(u,g);const parsed=z.object({id:uuid,contactId:uuid,version:z.number().int().positive(),files:z.array(z.object({filename:z.string().min(1).max(160),data:z.string().max(14*1024*1024)}).strict()).min(1).max(5)}).strict().safeParse(input);if(!parsed.success)throw new CrmFailure('Revisa los contratos adjuntos.');const p=parsed.data,files=decodeNoticeFiles(p.files),db=database(),hash=await contentHash({contactId:p.contactId,files:p.files});
  const prior=await db.prepare('SELECT * FROM jac_crm_contact_uploads WHERE id=?').bind(p.id).first<{hash:string;actor_id:string}>();if(prior){if(prior.hash!==hash||prior.actor_id!==u.id)throw new CrmFailure('Este intento ya guardó otros archivos.',409);return {ok:true};}

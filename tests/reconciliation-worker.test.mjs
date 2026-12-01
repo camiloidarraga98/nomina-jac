@@ -176,3 +176,20 @@ test('Workerd group: twenty individual supports commit once; detector stays read
   for(const table of ['jac_crm_payments','payroll_periods'])assert.equal((await f.db.prepare('SELECT count(*) n FROM '+table).first()).n,0);
  }finally{await f.close();}
 });
+
+test('D1 identifies a payment with a new entrepreneur in one save and reuses the same card for a historical show',async()=>{
+ const f=await reconciliationFixture();
+ try {
+  assert.equal((await f.request('/api/reconciliation/import',{method:'POST',data:syntheticImport(1)})).status,200);
+  const {payments:[payment]}=await(await f.request('/api/reconciliation/state')).json();
+  const update=await f.request('/api/reconciliation/payments/'+payment.id,{method:'PATCH',data:{
+   version:payment.version,status:'identified',showId:'fixture-show',entrepreneur:'María   Robles'
+  }});
+  assert.equal(update.status,200,await update.clone().text());
+  const show=await f.request('/api/reconciliation/shows',{method:'POST',data:{name:'Histórico ficticio',date:'2025-11-10',city:'Cali',entrepreneur:'MARIA ROBLES'}});
+  assert.equal(show.status,201);
+  const counts=await f.db.prepare('SELECT count(*) AS cards,(SELECT count(DISTINCT contact_id) FROM jac_crm_reconciliation_names) AS people FROM jac_crm_contacts').first();
+  assert.deepEqual(counts,{cards:1,people:1});
+  assert.equal((await f.db.prepare('SELECT version FROM jac_reconciliation_payments WHERE id=?').bind(payment.id).first()).version,payment.version+1);
+ } finally {await f.close();}
+});
