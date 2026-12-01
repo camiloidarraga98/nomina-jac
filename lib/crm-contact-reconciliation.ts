@@ -4,17 +4,18 @@ export type ContactReconciliationEvent = {
   title: string;
   date: string;
   city: string;
+  source?: 'crm'|'reconciliation';
   ignored?: true;
   payments: {id:string; date:string; amount:number}[];
 };
 
 type Link = {
-  show_id:string; title:string; show_date:string; city:string|null; ignored:number;
+  show_id:string; title:string; show_date:string; city:string|null; ignored:number; source:'crm'|'reconciliation';
   payment_id:string|null; payment_date:string|null; amount:number|null;
 };
 
 export async function contactReconciliationEvents(db:D1Database, contactID:string) {
-  const rows = await db.prepare(`SELECT e.show_id,e.title,e.show_date,e.city,e.payment_id,e.payment_date,e.amount,
+  const rows = await db.prepare(`SELECT e.show_id,e.source,e.title,e.show_date,e.city,e.payment_id,e.payment_date,e.amount,
     CASE WHEN s.status='ignored' THEN 1 ELSE 0 END AS ignored
     FROM jac_crm_reconciliation_event_links e
     LEFT JOIN jac_crm_shows s ON e.source='crm' AND s.id=e.show_id
@@ -25,7 +26,7 @@ export async function contactReconciliationEvents(db:D1Database, contactID:strin
   for(const row of rows.results) {
     let event = events.get(row.show_id);
     if(!event) {
-      event = {id:row.show_id,title:row.title,date:row.show_date,city:row.city??'',payments:[]};
+      event = {id:row.show_id,source:row.source,title:row.title,date:row.show_date,city:row.city??'',payments:[]};
       if (row.ignored) event.ignored = true;
       events.set(row.show_id,event);
     }

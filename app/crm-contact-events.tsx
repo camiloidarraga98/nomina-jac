@@ -1,21 +1,37 @@
 'use client';
 
-import {useEffect, useId, useMemo, useState, type ReactNode} from 'react';
+import {useEffect, useId, useMemo, useRef, useState, type ReactNode} from 'react';
 import {addAgendaDays, agendaDate, validAgendaDate} from '@/lib/calendar-core';
 import {contactEventsForScope, type ContactEventScope, type ContactEvent} from '@/lib/crm-contact-events';
 import type {ContactReconciliationEvent} from '@/lib/crm-contact-reconciliation';
 import {crmMoney, type CrmShow} from '@/lib/crm-show';
 import type {CrmRequest} from './crm-workspace';
 
+import {ShareRecord} from './crm-share-control';
+export {ShareRecord} from './crm-share-control';
+
+export function ContactReturn<T>({accountOpen,id,api,update}: {accountOpen:boolean;id:string;api:CrmRequest;update:(v:T)=>void}) {
+  const previous=useRef(accountOpen), updateRef=useRef(update);
+  useEffect(()=>{updateRef.current=update;},[update]);
+  useEffect(()=>{
+    let current=true;
+    if(previous.current&&!accountOpen)api<T>('/api/crm?view=contact&id='+encodeURIComponent(id))
+      .then(v=>{if(current)updateRef.current(v);}).catch(()=>{});
+    previous.current=accountOpen;
+    return ()=>{current=false;};
+  },[accountOpen,id,api]);
+  return null;
+}
+
 const scopes = [['active', 'Eventos activos'], ['all', 'Todos los eventos']] as const;
 const monthName = new Intl.DateTimeFormat('es-CO', {month:'short', timeZone:'UTC'});
 const paymentDate = new Intl.DateTimeFormat('es-CO', {day:'numeric', month:'short', year:'numeric', timeZone:'UTC'});
 type Payment = {id:string; amount:number; paymentDate:string; status:string};
 
-export function ContactProfileHead({children, back, busy}: {children:ReactNode; back:()=>void; busy:boolean}) {
+export function ContactProfileHead({children, back, busy, id}: {id:string; children:ReactNode; back:()=>void; busy:boolean}) {
   return <header className="contact-profile-head">
     <button type="button" className="contact-back" onClick={back} disabled={busy}><span aria-hidden="true">←</span> Empresarios</button>
-    <div>{children}<small>Valores en COP</small></div>
+    <div>{children}<small>Valores en COP</small></div><ShareRecord kind="empresario" id={id}/>
   </header>;
 }
 
@@ -40,7 +56,7 @@ function PaymentRow({date, amount, voided}: {date:string; amount:number; voided?
     {voided && <span>Anulado</span>}<strong>{crmMoney(amount)}</strong></li>;
 }
 
-function EventPayments({event, api, openShow}: {event:ContactEvent; api:CrmRequest; openShow:(show:CrmShow)=>void}) {
+function EventPayments({event, api, openShow}: {event:ContactEvent; api:CrmRequest; openShow:(show:Pick<CrmShow,'id'>)=>void}) {
   const [payments, setPayments] = useState<Payment[] | null>(null);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -55,7 +71,7 @@ function EventPayments({event, api, openShow}: {event:ContactEvent; api:CrmReque
       if (current) setError(e instanceof Error ? e.message : 'No se pudieron cargar los abonos.');
     });
     return () => { current = false; };
-  }, [api, showID, attempt]);
+  }, [api, showID, show?.version, attempt]);
   const receipts = event.reconciliation?.payments ?? [];
   return <div className="contact-payment-detail">
     {show && <section><h4>Abonos del CRM</h4>
@@ -67,20 +83,25 @@ function EventPayments({event, api, openShow}: {event:ContactEvent; api:CrmReque
     </section>}
     {event.reconciliation && <section><h4>Abonos de conciliación</h4>
       {receipts.length ? <ul>{receipts.map(p=><PaymentRow key={p.id} date={p.date} amount={p.amount}/>)}</ul> : <p>Sin abonos vinculados.</p>}
-    </section>}
+    {!show && <ShareRecord kind="evento" id={event.id}/>}</section>}
   </div>;
 }
 
-function EventCard({event, api, openShow}: {event:ContactEvent; api:CrmRequest; openShow:(show:CrmShow)=>void}) {
+function EventCard({event, api, openShow}: {event:ContactEvent; api:CrmRequest; openShow:(show:Pick<CrmShow,'id'>)=>void}) {
   const [expanded, setExpanded] = useState(false);
   const id = useId(), {show} = event;
   const balance = show?.balance;
   const status = show?.sourceState === 'deleted' ? 'Eliminado' : show?.sourceState === 'deleting' ? 'Eliminación en curso'
     : show?.status === 'ignored' || event.reconciliation?.ignored ? 'Ignorado' : '';
   return <article className="contact-event-card" aria-label={event.title}>
-    <div className="contact-event-row">
+    <div className="contact-event-row" onClick={e=>{
+      if((e.target as HTMLElement).closest('a,button')||window.getSelection()?.toString())return;
+      e.currentTarget.querySelector<HTMLElement>('.contact-event-open')?.click();
+    }}>
       <EventDate date={event.date}/>
-      <div className="contact-event-name"><h3>{event.title}</h3>{event.city && <p>{event.city}</p>}{status && <small>{status}</small>}</div>
+      <div className="contact-event-name"><h3>{show || event.reconciliation?.source==='crm'
+        ? <button type="button" className="contact-event-open" onClick={()=>openShow({id:event.id})}>{event.title}</button>
+        : <a className="contact-event-open" href={'/crm/reconciliation?origen=empresarios&show='+encodeURIComponent(event.id)} target="_blank" rel="noopener">{event.title}</a>}</h3>{event.city && <p>{event.city}</p>}{status && <small>{status}</small>}</div>
       <div className="contact-event-value"><small>Precio de venta</small><strong>{show?.sale == null ? 'Pendiente de precio' : crmMoney(show.sale)}</strong></div>
       <div className={'contact-event-value' + (balance === 0 ? ' is-settled' : '')}><small>{balance != null && balance < 0 ? 'Saldo a favor' : 'Saldo por cobrar'}</small>
         <strong>{balance === 0 && <span aria-hidden="true">✓ </span>}{balance == null ? 'Por calcular' : crmMoney(Math.abs(balance))}</strong></div>
@@ -92,7 +113,7 @@ function EventCard({event, api, openShow}: {event:ContactEvent; api:CrmRequest; 
 }
 
 export function ContactEvents({shows, reconciliationEvents = [], api, openShow}: {
-  shows:CrmShow[]; reconciliationEvents?:ContactReconciliationEvent[]; api:CrmRequest; openShow:(show:CrmShow)=>void;
+  shows:CrmShow[]; reconciliationEvents?:ContactReconciliationEvent[]; api:CrmRequest; openShow:(show:Pick<CrmShow,'id'>)=>void;
 }) {
   const [scope, setScope] = useState<ContactEventScope>('active');
   const [today, setToday] = useState(() => agendaDate());

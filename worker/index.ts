@@ -6,6 +6,8 @@ import type {TransferEnv} from '../lib/hosting-transfer';
 import {frozenOriginResponse} from '../lib/hosting-cutover';
 import {handleReconciliationHttp} from '../lib/reconciliation-http';
 
+import {crmProfileShareHttp, publicPath, shareAPI} from '../lib/crm-profile-shares';
+
 interface Env extends TransferEnv {
   JAC_ORIGIN_FROZEN?:string;
   JAC_HOSTING?:string;
@@ -35,6 +37,7 @@ const worker = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const frozen=frozenOriginResponse(request,env);if(frozen)return frozen;
     const url = new URL(request.url);
+    if(url.pathname===shareAPI || url.pathname.startsWith(publicPath))return crmProfileShareHttp(request);
 
 
     if (url.pathname === "/_vinext/image") {

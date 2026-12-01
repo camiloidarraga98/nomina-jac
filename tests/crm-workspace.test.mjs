@@ -70,7 +70,7 @@ test('el directorio recupera los vínculos históricos, respeta la identidad de 
  db.prepare("INSERT INTO jac_reconciliation_payments(id,import_id,source_key,original,annotation,created_at,updated_at) VALUES(?,'fixture',?,?,?,'testing','testing')").run(two,two,payment,JSON.stringify({showId:historical,entrepreneur:clean}));
  const detail=()=>api(null,null,'?view=contact&id='+one);
  const data=(await detail()).body;
- assert.deepEqual(data.shows,[]);assert.deepEqual(data.reconciliationEvents,[{id:historical,title:'Feria histórica',date:'2025-05-01',city:'Cali',payments:[{id:two,date:'2025-04-01',amount:100.25}]}]);
+ assert.deepEqual(data.shows,[]);assert.deepEqual(data.reconciliationEvents,[{id:historical,source:'reconciliation',title:'Feria histórica',date:'2025-05-01',city:'Cali',payments:[{id:two,date:'2025-04-01',amount:100.25}]}]);
  assert.equal((await api(null,null,'?view=contacts')).body.contacts.filter(c=>c.id===one).length,1);
  const {id,version,company,phone,email,city,note}=data.contact;
  assert.equal((await api('saveContact',{id,version,name:'Nombre corregido '+one,company,phone,email,city,note})).status,200);

@@ -9,7 +9,9 @@
   const norm = s => String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
   const ndate = value => window.FileTools?.normalizeDate(value) || '';
   const namount = value => window.FileTools?.normalizeAmount(value) ?? null;
-  const state = {payments:[],shows:[],imports:[],view:'payments',filter:'all',dateOrder:'asc',query:'',amount:'',from:'',to:'',showId:'',page:1,loaded:false,error:'',selected:null,overlay:null,busy:false,dirty:false};
+  const entryQuery=new URLSearchParams(location.search);
+  const eventFromProfile=entryQuery.get('origen')==='empresarios'?entryQuery.get('show')||'':'';
+  const state = {payments:[],shows:[],imports:[],view:'payments',filter:'all',dateOrder:'asc',query:'',amount:'',from:'',to:'',showId:eventFromProfile,page:1,loaded:false,error:'',selected:null,overlay:null,busy:false,dirty:false};
   let importData = null;
   let receiptScan = null;
   let receiptBatch = null;

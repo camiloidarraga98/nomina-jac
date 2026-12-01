@@ -10,7 +10,7 @@ import {crmFilePayload,type CrmFile} from './crm-files';
 import {crmMoney,type CrmShow} from '@/lib/crm-core';
 import {budgetLabels,type Budget,type CrmTask} from '@/lib/crm-workspace-core';
 import {agendaDate,addAgendaDays} from '@/lib/calendar-core';
-import {ContactEvents,ContactProfileHead,ContactProfileExtras} from './crm-contact-events';
+import {ContactReturn,ContactEvents,ContactProfileHead,ContactProfileExtras} from './crm-contact-events';
 import './crm-contact-profile.css';
 import type {crmWorkspace,crmWeekly,crmContactDetail,crmDirectory} from '@/lib/crm-workspace';
 export type CrmRequest=<T>(path:string,body?:unknown)=>Promise<T>;
@@ -57,15 +57,16 @@ export function CrmWeekly({api,openShow}:{api:CrmRequest;openShow:(s:CrmShow,tab
  </>}</section>;
 }
 const blankContact=():Contact=>({id:crypto.randomUUID(),version:0,name:'',company:'',phone:'',email:'',city:'',note:''});
-export function CrmContacts({api,onChanged,openShow}:{api:CrmRequest;onChanged:()=>void;openShow:(s:CrmShow)=>void}){
+export function CrmContacts({api,onChanged,openShow,accountOpen}:{accountOpen:boolean;api:CrmRequest;onChanged:()=>void;openShow:(s:Pick<CrmShow,'id'>)=>void}){
  const [contacts,setContacts]=useState<Contact[]>([]),[search,setSearch]=useState(''),[detail,setDetail]=useState<ContactDetail|null>(null),[editing,setEditing]=useState<Contact|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const load=useCallback(async()=>{try{setContacts((await api<{contacts:Contact[]}>('/api/crm?view=contacts')).contacts);}catch(e){setError(errorText(e));}},[api]);useEffect(()=>{void load();},[load]);
  async function open(id:string){setError('');try{setDetail(await api<ContactDetail>('/api/crm?view=contact&id='+id));setEditing(null);}catch(e){setError(errorText(e));}}
  return <section>{error&&<p role="alert" className="message error">{error}</p>}<div className="crm-section-heading"><div><h2>Empresarios</h2></div><div className="actions"><Button variant="outline" onClick={()=>void load()}><RefreshCw/>Actualizar</Button><Button className="primary" onClick={()=>{setDetail(null);setEditing(blankContact());}}><Plus/>Nuevo empresario</Button></div></div><Input aria-label="Buscar empresario" placeholder="Buscar nombre, empresa, ciudad o teléfono" value={search} onChange={e=>setSearch(e.target.value)}/><div className="crm-contact-grid">{contacts.filter(c=>[c.name,c.company,c.city,c.phone].join(' ').toLocaleLowerCase('es').includes(search.toLocaleLowerCase('es'))).map(c=><button className="crm-contact-card" key={c.id} onClick={()=>void open(c.id)}><Users size={23}/><strong>{c.name}</strong>{c.company&&<span>{c.company}</span>}{(c.city||c.phone)&&<small>{[c.city,c.phone].filter(Boolean).join(' · ')}</small>}</button>)}</div>{!contacts.length&&<p className="muted">Sin empresarios registrados.</p>}
  <Dialog open={!!detail||!!editing} onOpenChange={v=>{if(!v&&!busy){setDetail(null);setEditing(null);}}}><DialogContent className={'payroll-dialog '+(editing?'crm-detail':'contact-profile-dialog')} aria-describedby={undefined}>
- {editing ? <DialogTitle>{editing.version===0?'Nuevo empresario':editing.name}</DialogTitle> : detail && <ContactProfileHead busy={busy} back={()=>setDetail(null)}><DialogTitle>{detail.contact.name}</DialogTitle></ContactProfileHead>}{editing?<ContactForm key={editing.id} value={editing} busy={busy} save={async record=>{setBusy(true);try{await api('/api/crm',{action:'saveContact',record});await open(record.id);await load();onChanged();}finally{setBusy(false);}}} cancel={()=>setEditing(null)}/>:detail&&<>
+ {editing ? <DialogTitle>{editing.version===0?'Nuevo empresario':editing.name}</DialogTitle> : detail && <ContactProfileHead id={detail.contact.id} busy={busy} back={()=>setDetail(null)}><DialogTitle>{detail.contact.name}</DialogTitle></ContactProfileHead>}{editing?<ContactForm key={editing.id} value={editing} busy={busy} save={async record=>{setBusy(true);try{await api('/api/crm',{action:'saveContact',record});await open(record.id);await load();onChanged();}finally{setBusy(false);}}} cancel={()=>setEditing(null)}/>:detail&&<>
  <ContactEvents key={detail.contact.id} shows={detail.shows} reconciliationEvents={detail.reconciliationEvents} api={api}
-   openShow={show=>{setDetail(null);openShow(show);}}/>
+   openShow={openShow}/>
+ <ContactReturn<ContactDetail> accountOpen={accountOpen} id={detail.contact.id} api={api} update={setDetail}/>
  <ContactProfileExtras count={detail.files.length} busy={busy} edit={()=>setEditing(detail.contact)}><div className="crm-receipts">{detail.files.map(f=><a key={f.id} className="crm-receipt" href={'/api/crm/file?contact='+detail.contact.id+'&file='+f.id} target="_blank" rel="noreferrer"><FileText size={20}/><span>{f.filename}<small>{(f.size/1024).toFixed(0)} KB</small></span></a>)}</div><ContactFiles key={detail.contact.version} contact={detail.contact} api={api} onBusy={setBusy} done={async()=>{await open(detail.contact.id);await load();}}/>
  </ContactProfileExtras></>}</DialogContent></Dialog>
  </section>;

@@ -444,7 +444,7 @@ struct CRMShowView:View {
             .confirmationDialog(deleteTitle,isPresented:$confirmDelete,titleVisibility:.visible) { Button("Eliminar evento",role:.destructive) { Task { await remove() } };Button("Cancelar",role:.cancel) {} } message:{ Text("Se quitará de Calendar, CRM y Agenda. Abonos y comprobantes se conservan como historial.") }
     }
     private var account:some View { Group {
-        Section("Cuenta del show") { LabeledContent("Fecha",value:detail["show"]["showDate"].text);CRMMetric("Venta",detail["show"]["sale"]);CRMMetric("Abonos",detail["show"]["paid"]);CRMMetric("Saldo",detail["show"]["balance"])
+        Section("Cuenta del show") { if !detail.isNull { CRMShareButton(kind:"evento",id:id) };LabeledContent("Fecha",value:detail["show"]["showDate"].text);CRMMetric("Venta",detail["show"]["sale"]);CRMMetric("Abonos",detail["show"]["paid"]);CRMMetric("Saldo",detail["show"]["balance"])
             #if os(iOS)
             Button { siigoOpen=true } label: { Label("Facturas y recibos de Siigo",systemImage:"doc.text") }
                 .disabled(store.isOffline || detail.isNull).accessibilityIdentifier("crm.siigo")
@@ -866,6 +866,7 @@ struct CRMContactView:View {
     var body:some View {List{
         if let error{InlineError(message:error)}
         if !data.isNull {
+            Section { CRMShareButton(kind:"empresario",id:id) }
             CRMContactEventsView(detail: data).id(id)
             Section {
                 DisclosureGroup("Contratos y documentos") {
@@ -1001,12 +1002,34 @@ private struct CRMContactAmount: View {
 }
 
 private struct CRMContactEventCard: View {
+    @EnvironmentObject private var crm:CRMStore
     let event: CRMContactEvent
     @State private var expanded = false
     private let months = ["ENE","FEB","MAR","ABR","MAY","JUN","JUL","AGO","SEP","OCT","NOV","DIC"]
     var body: some View {
-        let sale = event.show["sale"], balance = event.show["balance"]
-        VStack(alignment:.leading, spacing:14) {
+        VStack(alignment:.leading,spacing:14) {
+            NavigationLink {
+                if !event.show.isNull || event.reconciliation["source"].text == "crm" {
+                    CRMShowView(id:event.id,contacts:crm.feed["contacts"],feed:crm.feed).environmentObject(crm)
+                } else {
+                    List {
+                        Section { CRMShareButton(kind:"evento",id:event.id) }
+                        Section { CRMContactPayments(event:event) }
+                        if let url=URL(string:"/crm/reconciliation?origen=empresarios&show="+event.id,relativeTo:PayrollClient.productionURL)?.absoluteURL {
+                            Link("Abrir conciliación",destination:url)
+                        }
+                    }.navigationTitle(event.title)
+                }
+            } label: { summary.contentShape(Rectangle()) }.buttonStyle(.plain)
+            DisclosureGroup(isExpanded:$expanded) {
+                if expanded { CRMContactPayments(event:event) }
+            } label: { Text(expanded ? "Ocultar abonos" : "Ver abonos") }
+        }.padding(.vertical,4)
+    }
+
+    private var summary:some View {
+        let sale=event.show["sale"],balance=event.show["balance"]
+        return VStack(alignment:.leading,spacing:12) {
             HStack(spacing:12) {
                 if let date = CalendarClock.date(event.date), CalendarClock.day(date) == event.date {
                     let parts = CalendarClock.calendar.dateComponents([.day,.month,.year], from:date)
@@ -1032,10 +1055,7 @@ private struct CRMContactEventCard: View {
                                  amount:balance.isNull ? "Por calcular" : CRMFields.money(abs(balance.number)),
                                  settled:!balance.isNull && balance.number == 0)
             }
-            DisclosureGroup(isExpanded:$expanded) {
-                if expanded { CRMContactPayments(event:event) }
-            } label: { Text(expanded ? "Ocultar abonos" : "Ver abonos") }
-        }.padding(.vertical,4)
+        }
     }
 }
 
@@ -1508,5 +1528,83 @@ enum RutParser {
         if principals.isEmpty {result.warnings.append("No se encontró un representante legal principal. Selecciona o completa los datos manualmente.")}
         var seen=Set<String>();result.warnings=result.warnings.filter{seen.insert($0).inserted}
         return result
+    }
+}
+
+private struct CRMShareButton:View {
+    let kind:String
+    let id:String
+    @EnvironmentObject private var store:PayrollStore
+    @State private var presented=false
+    var body:some View {
+        Button { presented=true } label:{Label("Compartir ficha",systemImage:"square.and.arrow.up")}
+            .disabled(store.isOffline)
+            .sheet(isPresented:$presented) { NavigationStack { CRMShareSettings(kind:kind,id:id) } }
+    }
+}
+
+private struct CRMShareSettings:View {
+    let kind:String
+    let id:String
+    @EnvironmentObject private var store:PayrollStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var links:[CRMItem]=[]
+    @State private var files:[CRMItem]=[]
+    @State private var selection=Set<String>()
+    @State private var days=7
+    @State private var busy=false
+    @State private var ready=false
+    @State private var error:String?
+    @State private var requestID=UUID().uuidString.lowercased()
+    var body:some View {
+        Form {
+            if let error { Section { InlineError(message:error);Button("Actualizar"){Task { await load() }} } }
+            if ready {
+                Section {
+                    Picker("Vencimiento",selection:$days){ForEach([7,30,90],id:\.self){Text("\($0) días").tag($0)}}
+                    if !files.isEmpty {
+                        DisclosureGroup("Elegir comprobantes (\(selection.count))") {
+                            Text("Selecciona solo archivos que puedas mostrar completos a este destinatario.").font(.footnote)
+                            ForEach(files){f in Toggle(isOn:Binding(get:{selection.contains(f.id)},set:{enabled in
+                                if enabled {selection.insert(f.id)}else{selection.remove(f.id)}
+                            })){VStack(alignment:.leading){Text(f.value["name"].text);Text(f.value["event"].text+" · "+f.value["date"].text+" · "+CRMFields.money(f.value["amount"].number)).font(.caption)}}
+                            }
+                        }
+                    }
+                    Button("Crear enlace"){Task{await change(nil)}}
+                } footer:{Text("Quien tenga el enlace podrá consultar esta ficha y sus abonos.")}
+                if !links.isEmpty {
+                    Section("Enlaces activos"){ForEach(links){link in
+                        VStack(alignment:.leading,spacing:6) {
+                            Text("Vence el "+String(link.value["expiresAt"].text.prefix(10))+" (UTC)")
+                            Text("Comprobantes: "+String(Int(link.value["receipts"].number))).font(.caption)
+                            if let url=URL(string:link.value["url"].text,relativeTo:store.client.baseURL)?.absoluteURL {
+                                ShareLink(item:url){Label("Compartir enlace",systemImage:"square.and.arrow.up")}.buttonStyle(.bordered)
+                            }
+                            Button("Revocar",role:.destructive){Task{await change(link.id)}}.buttonStyle(.borderless)
+                        }
+                    }}
+                }
+            } else if error==nil {ProgressView("Cargando enlaces…")}
+        }.navigationTitle("Compartir ficha").disabled(busy)
+            .toolbar {ToolbarItem(placement:.cancellationAction){Button("Cerrar"){dismiss()}}}
+            .task{await load()}
+            .onChange(of:selection){_,_ in requestID=UUID().uuidString.lowercased()}
+            .onChange(of:days){_,_ in requestID=UUID().uuidString.lowercased()}
+    }
+    private func load() async {
+        do {
+            let data=try await store.client.crmProfileShares(kind:kind,id:id)
+            links=data["links"].crmItems;files=data["files"].crmItems;ready=true;error=nil
+        } catch {ready=false;links=[];files=[];self.error=store.reportReadFailure(error)}
+    }
+    private func change(_ revoke:String?) async {
+        guard !busy else{return};busy=true;defer{busy=false}
+        let command:JSONValue = revoke.map { .object(["action":.string("revoke"),"linkId":.string($0)]) }
+            ?? .object(["action":.string("create"),"linkId":.string(requestID),"days":.number(Double(days)),"files":.array(selection.sorted().map{.string($0)})])
+        do {
+            _=try await store.client.crmProfileShares(kind:kind,id:id,command:command)
+            requestID=UUID().uuidString.lowercased();await load()
+        } catch {self.error=store.reportReadFailure(error)}
     }
 }

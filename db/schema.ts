@@ -45,6 +45,15 @@ export const crmCreations=sqliteTable('jac_crm_creations',{id:text('id').primary
 
 export const crmContacts=sqliteTable('jac_crm_contacts',{id:text('id').primaryKey(),name:text('name').notNull(),company:text('company').notNull().default(''),phone:text('phone').notNull().default(''),email:text('email').notNull().default(''),city:text('city').notNull().default(''),note:text('note').notNull().default(''),version:integer('version').notNull().default(1),writeNonce:text('write_nonce').notNull().default(''),createdAt:text('created_at').notNull(),updatedAt:text('updated_at').notNull()});
 export const crmReconciliationNames=sqliteTable('jac_crm_reconciliation_names',{name:text('name').primaryKey(),contactId:text('contact_id').references(()=>crmContacts.id)},t=>[index('jac_crm_reconciliation_names_contact').on(t.contactId)]);
+export const crmProfileShares=sqliteTable('jac_crm_profile_shares',{
+ id:text('id').primaryKey().notNull(),kind:text('kind').notNull(),recordId:text('record_id').notNull(),
+ tokenHash:text('token_hash').notNull().unique(),tokenCipher:text('token_cipher').notNull(),
+ actorId:text('actor_id').notNull(),actorVersion:integer('actor_version').notNull(),receipts:text('receipts').notNull().default('[]'),
+ durationDays:integer('duration_days').notNull(),createdAt:text('created_at').notNull(),
+ expiresAt:text('expires_at').notNull(),revokedAt:text('revoked_at').notNull().default('')
+},t=>[index('jac_crm_profile_shares_record').on(t.kind,t.recordId,t.revokedAt,t.expiresAt),
+ check('jac_crm_profile_shares_kind',sql`${t.kind} in ('evento','empresario')`),check('jac_crm_profile_shares_duration',sql`${t.durationDays} in (7,30,90)`)]);
+
 export const crmPlans=sqliteTable('jac_crm_plans',{showId:text('show_id').primaryKey(),budget:text('budget').notNull().default('{}'),tasks:text('tasks').notNull().default('[]'),version:integer('version').notNull().default(1),writeNonce:text('write_nonce').notNull().default(''),updatedAt:text('updated_at').notNull()});
 export const crmPayrollLinks=sqliteTable('jac_crm_payroll_links',{showId:text('show_id').primaryKey(),periodId:text('period_id').notNull(),payrollShowId:text('payroll_show_id').notNull()},t=>[uniqueIndex('jac_crm_payroll_links_unique').on(t.periodId,t.payrollShowId)]);
 export const crmContactUploads=sqliteTable('jac_crm_contact_uploads',{id:text('id').primaryKey(),contactId:text('contact_id').notNull(),hash:text('hash').notNull(),actorId:text('actor_id').notNull(),createdAt:text('created_at').notNull()});
