@@ -2,7 +2,7 @@ import application from './__PREVIOUS__';
 export * from './__PREVIOUS__';
 import {includeContactEvents} from './jac-contact-client.mjs';
 import {contactView} from './jac-contact-view.mjs';
-const original='/assets/__CRM_ASSET__',panel='/assets/jac-empresarios-crm-v1.js',view='/assets/jac-eventos-empresario-v1.js';
+const original='/assets/__CRM_ASSET__',panel='/assets/jac-empresarios-crm-v2.js',view='/assets/jac-eventos-empresario-v2.js';
 let client;
 export default {
  ...application,
@@ -21,8 +21,8 @@ export default {
    return new Response(await client,{headers});
   }catch{
    client=undefined;
-   console.error('No se pudo integrar el historial de conciliación en la ficha.');
-   return new Response('export {default} from "'+original+'?original";export * from "'+original+'?original";',{headers:{...headers,'Cache-Control':'no-store'}});
+   console.error('No se pudieron cargar las pestañas de eventos en la ficha.');
+   return new Response('export {default} from "__FALLBACK__";export * from "__FALLBACK__";',{headers:{...headers,'Cache-Control':'no-store'}});
   }
  }
 };

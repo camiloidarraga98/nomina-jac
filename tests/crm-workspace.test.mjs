@@ -79,4 +79,25 @@ test('el directorio recupera los vínculos históricos, respeta la identidad de 
  assert.deepEqual((await detail()).body.reconciliationEvents[0].payments,[]);
  const other=(await api(null,null,'?view=contacts')).body.contacts.find(c=>c.name==='Otra persona '+two);
  assert.equal((await api(null,null,'?view=contact&id='+other.id)).body.reconciliationEvents[0].payments.length,1);
+ const ignoredShow=crypto.randomUUID();
+ db.prepare("INSERT INTO jac_crm_shows(id,calendar_id,event_id,title,municipality,show_date,status,contact_id,entrepreneur,created_at,updated_at) VALUES(?,'fixture',?,'Ignorado','Cali','2028-05-01','ignored',?,?,'antes','antes')").run(ignoredShow,ignoredShow,one,clean);
+ db.prepare('UPDATE jac_reconciliation_payments SET annotation=? WHERE id=?').run(JSON.stringify({showId:ignoredShow,entrepreneur:other.name}),two);
+ const attributed=(await api(null,null,'?view=contact&id='+other.id)).body;
+ assert.equal(attributed.shows.length,0);
+ assert.equal(attributed.reconciliationEvents[0].ignored,true);
+ assert.equal(attributed.reconciliationEvents[0].payments[0].id,two);
+});
+
+test('la ficha incluye todas las cuentas aunque el empresario supere mil shows',async()=>{
+ const contactID=crypto.randomUUID();
+ const response=await api('saveContact',{id:contactID,version:0,name:'Directorio extenso',company:'',phone:'',email:'',city:'',note:''});
+ assert.equal(response.status,200);
+ db.prepare(`WITH RECURSIVE serie(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM serie WHERE n<1002)
+   INSERT INTO jac_crm_shows(id,calendar_id,event_id,title,municipality,contact_id,show_date,created_at,updated_at)
+   SELECT printf('17000000-0000-4000-8000-%012d',n),'fixture',printf('show-%d',n),'Show ficticio','Cali',?,
+   CASE WHEN n=1002 THEN '2028-05-30' ELSE '2020-05-31' END,'antes','antes' FROM serie`).run(contactID);
+ const result=await api(null,null,'?view=contact&id='+contactID);
+ assert.equal(result.status,200);assert.equal(result.body.shows.length,1002);
+ assert.equal(result.body.shows[0].showDate,'2028-05-30');
+ assert.equal(result.body.shows.at(-1).showDate,'2020-05-31');
 });

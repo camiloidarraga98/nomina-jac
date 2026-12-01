@@ -866,33 +866,122 @@ struct CRMContactView:View {
     var body:some View {List{
         if let error{InlineError(message:error)}
         Section("Empresario") {ForEach([("company","Empresa"),("phone","Teléfono"),("email","Correo"),("city","Ciudad")],id:\.0){k,t in LabeledContent(t,value:data["contact"][k].text.isEmpty ? "Sin registrar":data["contact"][k].text)};if !data["contact"]["note"].text.isEmpty{Text(data["contact"]["note"].text)};Button("Editar empresario"){editor=CRMEditorRequest(kind:.contact,record:data["contact"])}.disabled(store.isOffline || data.isNull).accessibilityIdentifier("crm.contact.edit")}
-        Section("Shows y cuentas") {ForEach(data["shows"].crmItems){s in NavigationLink{CRMShowView(id:s.id).environmentObject(crm)}label:{CRMShowRow(show:s.value)}}}
-        if !data["reconciliationEvents"].elements.isEmpty {
-            Section("Eventos de conciliación") {
-                ForEach(data["reconciliationEvents"].crmItems) { event in
-                    let payments = event.value["payments"].crmItems
-                    DisclosureGroup {
-                        if payments.isEmpty {
-                            Text("Este evento aún no tiene abonos vinculados a este empresario.").foregroundStyle(.secondary)
-                        }
-                        ForEach(payments) { payment in
-                            LabeledContent(payment.value["date"].text, value: CRMFields.money(payment.value["amount"].number))
-                        }
-                    } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(event.value["title"].text)
-                            Text([event.value["date"].text, event.value["city"].text,
-                                  payments.count == 1 ? "1 abono" : "\(payments.count) abonos"]
-                                .filter { !$0.isEmpty }.joined(separator: " · "))
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
+        if !data.isNull { CRMContactEventsView(detail: data).id(id) }
+        Section("Contratos y documentos") {CRMFilesView(owner:id,files:data["files"],version:Int(data["contact"]["version"].number),contact:true);Button("Adjuntar documentos"){editor=CRMEditorRequest(kind:.contracts,record:data["contact"])}.disabled(store.isOffline || data.isNull).accessibilityIdentifier("crm.contact.files")}
+    }.onChange(of:crm.denied){_,denied in if denied {editor=nil;data = .null}}.jacSurface().navigationTitle(data["contact"]["name"].text.isEmpty ? "Empresario":data["contact"]["name"].text).jacInlineTitle().task{await load()}.refreshable{await load()}.sheet(item:$editor,onDismiss:{Task{await load()}}){CRMEditor(request:$0).environmentObject(crm)} }
+    private func load() async {let q=["view":"contact","id":id];if data.isNull,let saved=crm.cached(q){data=saved};do{data=try await crm.read(q);error=nil}catch{self.error=store.reportReadFailure(error)}}
+}
+
+private struct CRMContactEvent: Identifiable {
+    let id: String
+    var show: JSONValue = .null
+    var reconciliation: JSONValue = .null
+    var date: String { show.isNull ? reconciliation["date"].text : show["showDate"].text }
+    var title: String { show.isNull ? reconciliation["title"].text : show["title"].text }
+    var currentAccount: Bool {
+        show["status"].text == "active" && !["deleted", "deleting"].contains(show["sourceState"].text)
+    }
+}
+
+private struct CRMContactEventList {
+    let events: [CRMContactEvent]
+    var sales = 0.0, paid = 0.0, pending = 0.0, reconciled = 0.0
+
+    init(_ detail: JSONValue, activeOnly: Bool, today: String) {
+        var byID: [String: CRMContactEvent] = [:]
+        for show in detail["shows"].crmItems {
+            byID[show.id] = CRMContactEvent(id: show.id, show: show.value)
+        }
+        for record in detail["reconciliationEvents"].crmItems {
+            byID[record.id, default: CRMContactEvent(id: record.id)].reconciliation = record.value
+        }
+        events = byID.values.filter { event in
+            !activeOnly || (event.date > today && ReceiptParser.civilDate(event.date) != nil
+                && (event.show.isNull || event.currentAccount) && !event.reconciliation["ignored"].flag)
+        }.sorted { lhs, rhs in
+            if lhs.date != rhs.date { return activeOnly ? lhs.date < rhs.date : lhs.date > rhs.date }
+            let order = lhs.title.compare(rhs.title, options: [], range: nil, locale: Locale(identifier: "es_CO"))
+            return order == .orderedSame ? lhs.id < rhs.id : order == .orderedAscending
+        }
+        for event in events {
+            if event.currentAccount {
+                sales += (event.show["sale"].number * 100).rounded()
+                paid += (event.show["paid"].number * 100).rounded()
+                pending += (max(0, event.show["balance"].number) * 100).rounded()
+            }
+            for payment in event.reconciliation["payments"].elements {
+                reconciled += (payment["amount"].number * 100).rounded()
+            }
+        }
+        sales /= 100; paid /= 100; pending /= 100; reconciled /= 100
+    }
+}
+
+private struct CRMContactEventsView: View {
+    let detail: JSONValue
+    @EnvironmentObject private var crm: CRMStore
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var activeOnly = false
+    @State private var today = CalendarClock.day(Date())
+
+    var body: some View {
+        let view = CRMContactEventList(detail, activeOnly: activeOnly, today: today)
+        Group {
+            Section {
+                Picker("Eventos del empresario", selection: $activeOnly) {
+                    Text("Todos los eventos").tag(false)
+                    Text("Eventos activos").tag(true)
+                }.pickerStyle(.segmented)
+                if !detail["shows"].elements.isEmpty {
+                    LabeledContent("Ventas del CRM", value: CRMFields.money(view.sales))
+                    LabeledContent("Abonos del CRM", value: CRMFields.money(view.paid))
+                    LabeledContent("Por cobrar", value: CRMFields.money(view.pending))
+                }
+                if !detail["reconciliationEvents"].elements.isEmpty {
+                    LabeledContent("Abonos de conciliación", value: CRMFields.money(view.reconciled))
+                }
+            }
+            Section(view.events.count == 1 ? "1 evento" : "\(view.events.count) eventos") {
+                if view.events.isEmpty {
+                    Text(activeOnly ? "Este empresario no tiene eventos activos posteriores al \(today)." : "Este empresario aún no tiene eventos vinculados.")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(view.events) { event in eventRow(event) }
+            }
+        }.task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            while !Task.isCancelled {
+                let now = Date()
+                today = CalendarClock.day(now)
+                guard let midnight = CalendarClock.calendar.dateInterval(of: .day, for: now)?.end else { return }
+                do { try await Task.sleep(for: .seconds(max(0, midnight.timeIntervalSinceNow))) } catch { return }
+            }
+        }
+    }
+
+    @ViewBuilder private func eventRow(_ event: CRMContactEvent) -> some View {
+        if event.show.isNull {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(event.title).font(.headline)
+                Text([event.date, event.reconciliation["city"].text].filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        } else {
+            NavigationLink { CRMShowView(id: event.id).environmentObject(crm) } label: { CRMShowRow(show: event.show) }
+        }
+        if !event.reconciliation.isNull {
+            let payments = event.reconciliation["payments"].crmItems
+            if payments.isEmpty {
+                Text("Sin abonos de conciliación vinculados.").font(.caption).foregroundStyle(.secondary)
+            } else {
+                DisclosureGroup(payments.count == 1 ? "1 abono de conciliación" : "\(payments.count) abonos de conciliación") {
+                    ForEach(payments) { payment in
+                        LabeledContent(payment.value["date"].text, value: CRMFields.money(payment.value["amount"].number))
                     }
                 }
             }
         }
-        Section("Contratos y documentos") {CRMFilesView(owner:id,files:data["files"],version:Int(data["contact"]["version"].number),contact:true);Button("Adjuntar documentos"){editor=CRMEditorRequest(kind:.contracts,record:data["contact"])}.disabled(store.isOffline || data.isNull).accessibilityIdentifier("crm.contact.files")}
-    }.onChange(of:crm.denied){_,denied in if denied {editor=nil;data = .null}}.jacSurface().navigationTitle(data["contact"]["name"].text.isEmpty ? "Empresario":data["contact"]["name"].text).jacInlineTitle().task{await load()}.refreshable{await load()}.sheet(item:$editor,onDismiss:{Task{await load()}}){CRMEditor(request:$0).environmentObject(crm)} }
-    private func load() async {let q=["view":"contact","id":id];if data.isNull,let saved=crm.cached(q){data=saved};do{data=try await crm.read(q);error=nil}catch{self.error=store.reportReadFailure(error)}}
+    }
 }
 
 // Contracts reuse the private server template; the phone only keeps an editable
