@@ -1,3 +1,7 @@
+## Compartir una ficha de evento o de empresario
+
+Pulsa el ícono de compartir junto al nombre de la ficha, elige **7, 30 o 90 días** y pulsa **Crear enlace**. Los comprobantes individuales disponibles aparecen seleccionados. Abre **Comprobantes** para excluir archivos antes de crear el enlace. El destinatario puede consultar los abonos de esa ficha y los archivos elegidos. Puedes revocar el acceso desde **Enlaces activos**.
+
 ## Recuperación de recibos, recortes verificados y giro manual · 11 noviembre 2026
 
 Revisión `receipt-coverage-16`. Sustituye los criterios visuales de `receipt-visual-15`: se eliminan los recortes aproximados por fila/columna y la exhibición de propuestas sin comprobar. Se detectaron dos causas concretas: el ensamblado descartaba recibos encontrados sólo en la segunda lectura y el paso a la ficha individual exigía `complete=true` aun con un solo recibo. Se conservan ahora los hallazgos de ambas lecturas; las referencias únicas confirmadas se emparejan antes de cualquier posición, y un hallazgo de una sola lectura permanece con sus datos y sin selección automática hasta una comprobación independiente. Nunca fusionar pagos distintos sólo por compartir importe o fecha. Una discrepancia de conteo no invalida los campos y referencias confirmados de los demás recibos.

@@ -26,7 +26,7 @@ async function inputOf(req:Request) {
  if(!req.headers.get('content-type')?.toLowerCase().startsWith('application/json'))throw new ShareError('Envía datos JSON.',415);
  const reader=req.body?.getReader();if(!reader)throw new ShareError('Faltan los datos del enlace.',400);
  const chunks:Uint8Array[]=[];let size=0;
- for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>32768){await reader.cancel();throw new ShareError('Demasiados datos para un enlace.',413);}chunks.push(value);}
+ for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>1024*1024){await reader.cancel();throw new ShareError('Demasiados datos para un enlace.',413);}chunks.push(value);}
  try{const input=JSON.parse(Buffer.concat(chunks).toString('utf8'));if(input&&!Array.isArray(input)&&typeof input==='object')return input as Record<string,unknown>;}catch{}
  throw new ShareError('Revisa los datos del enlace.',400);
 }
@@ -62,7 +62,7 @@ async function manage(req:Request,url:URL) {
    .bind(new Date().toISOString(),scope.kind,scope.id,input.linkId,...guard.bindings).run();
   await check();return privateResult({revoked:true});
  }
- if(input.action!=='create'||![7,30,90].includes(Number(input.days))||!Array.isArray(input.files)||input.files.length>150||input.files.some(id=>typeof id!=='string'||!fileID.test(id)))throw new ShareError('Revisa el vencimiento y los comprobantes seleccionados (máximo 150).',400);
+ if(input.action!=='create'||![7,30,90].includes(Number(input.days))||!Array.isArray(input.files)||input.files.some(id=>typeof id!=='string'||!fileID.test(id)))throw new ShareError('Revisa el vencimiento y los comprobantes seleccionados.',400);
  const selected=[...new Set(input.files as string[])].sort(),receipts=JSON.stringify(selected);
  if((await recordReceipts(db,scope,selected)).length!==selected.length)throw new ShareError('Algún comprobante ya no pertenece a esta ficha.',409);
  const token=randomBytes(32).toString('base64url'),cipher=await encryptMail({token},mailKey()),created=new Date(),days=Number(input.days);

@@ -206,8 +206,12 @@ struct CRMHomeView:View {
     @ViewBuilder private var wideShowDetail: some View {
         if let id = selectedWideShow, !crm.denied {
             VStack(alignment: .leading, spacing: 0) {
-                Text(feed["shows"].elements.first(where: { $0["id"].text == id })?["title"].text ?? "Detalle del show")
-                    .font(.headline).padding(18)
+                let title=feed["shows"].elements.first(where:{ $0["id"].text == id })?["title"].text ?? "Detalle del show"
+                HStack {
+                    Text(title).font(.headline)
+                    Spacer()
+                    CRMShareButton(kind:"evento",id:id,name:title).id(id)
+                }.padding(.horizontal,18).padding(.vertical,8)
                 CRMShowView(id: id, contacts: feed["contacts"], feed: feed, embedded: true).id(id)
             }.accessibilityElement(children: .contain).accessibilityIdentifier("crm.wide.detail")
         } else {
@@ -429,6 +433,11 @@ struct CRMShowView:View {
             }.scrollContentBackground(.hidden).refreshable { await load() }
         }.jacSurface()
             .modifier(CRMShowNavigationTitle(title: detail["show"]["title"].text.isEmpty ? "Show" : detail["show"]["title"].text, embedded: embedded)).jacRefreshCommand { Task { await load() } }
+            .toolbar {
+                if !embedded && !detail.isNull {
+                    ToolbarItem(placement:.jacTrailing) { CRMShareButton(kind:"evento",id:id,name:detail["show"]["title"].text) }
+                }
+            }
             .task(id: isWorkspaceActive) { guard isWorkspaceActive else { return }; if detail.isNull { tab=initialTab };await load();while !Task.isCancelled {do{try await Task.sleep(for:.seconds(30));if isWorkspaceActive {await load()}}catch{break}} }
             .sheet(item:$editor,onDismiss:{ Task { await load() } }) { CRMEditor(request:$0).environmentObject(crm) }
             #if os(iOS)
@@ -444,7 +453,7 @@ struct CRMShowView:View {
             .confirmationDialog(deleteTitle,isPresented:$confirmDelete,titleVisibility:.visible) { Button("Eliminar evento",role:.destructive) { Task { await remove() } };Button("Cancelar",role:.cancel) {} } message:{ Text("Se quitará de Calendar, CRM y Agenda. Abonos y comprobantes se conservan como historial.") }
     }
     private var account:some View { Group {
-        Section("Cuenta del show") { if !detail.isNull { CRMShareButton(kind:"evento",id:id) };LabeledContent("Fecha",value:detail["show"]["showDate"].text);CRMMetric("Venta",detail["show"]["sale"]);CRMMetric("Abonos",detail["show"]["paid"]);CRMMetric("Saldo",detail["show"]["balance"])
+        Section("Cuenta del show") { LabeledContent("Fecha",value:detail["show"]["showDate"].text);CRMMetric("Venta",detail["show"]["sale"]);CRMMetric("Abonos",detail["show"]["paid"]);CRMMetric("Saldo",detail["show"]["balance"])
             #if os(iOS)
             Button { siigoOpen=true } label: { Label("Facturas y recibos de Siigo",systemImage:"doc.text") }
                 .disabled(store.isOffline || detail.isNull).accessibilityIdentifier("crm.siigo")
@@ -866,7 +875,6 @@ struct CRMContactView:View {
     var body:some View {List{
         if let error{InlineError(message:error)}
         if !data.isNull {
-            Section { CRMShareButton(kind:"empresario",id:id) }
             CRMContactEventsView(detail: data).id(id)
             Section {
                 DisclosureGroup("Contratos y documentos") {
@@ -880,6 +888,8 @@ struct CRMContactView:View {
         } else if error == nil {
             ProgressView("Cargando empresario…")
         }
+    }.toolbar {
+        if !data.isNull { ToolbarItem(placement:.jacTrailing) { CRMShareButton(kind:"empresario",id:id,name:data["contact"]["name"].text) } }
     }.onChange(of:crm.denied){_,denied in if denied {editor=nil;data = .null}}.jacSurface().navigationTitle(data["contact"]["name"].text.isEmpty ? "Empresario":data["contact"]["name"].text).jacInlineTitle().task{await load()}.refreshable{await load()}.sheet(item:$editor,onDismiss:{Task{await load()}}){CRMEditor(request:$0).environmentObject(crm)} }
     private func load() async {let q=["view":"contact","id":id];if data.isNull,let saved=crm.cached(q){data=saved};do{data=try await crm.read(q);error=nil}catch{self.error=store.reportReadFailure(error)}}
 }
@@ -1013,12 +1023,12 @@ private struct CRMContactEventCard: View {
                     CRMShowView(id:event.id,contacts:crm.feed["contacts"],feed:crm.feed).environmentObject(crm)
                 } else {
                     List {
-                        Section { CRMShareButton(kind:"evento",id:event.id) }
                         Section { CRMContactPayments(event:event) }
                         if let url=URL(string:"/crm/reconciliation?origen=empresarios&show="+event.id,relativeTo:PayrollClient.productionURL)?.absoluteURL {
                             Link("Abrir conciliación",destination:url)
                         }
                     }.navigationTitle(event.title)
+                        .toolbar { ToolbarItem(placement:.jacTrailing) { CRMShareButton(kind:"evento",id:event.id,name:event.title) } }
                 }
             } label: { summary.contentShape(Rectangle()) }.buttonStyle(.plain)
             DisclosureGroup(isExpanded:$expanded) {
@@ -1534,77 +1544,159 @@ enum RutParser {
 private struct CRMShareButton:View {
     let kind:String
     let id:String
+    let name:String
     @EnvironmentObject private var store:PayrollStore
     @State private var presented=false
+
     var body:some View {
-        Button { presented=true } label:{Label("Compartir ficha",systemImage:"square.and.arrow.up")}
-            .disabled(store.isOffline)
-            .sheet(isPresented:$presented) { NavigationStack { CRMShareSettings(kind:kind,id:id) } }
+        Button { presented=true } label:{
+            Label("Compartir ficha",systemImage:"square.and.arrow.up").labelStyle(.iconOnly)
+                .frame(minWidth:44,minHeight:44)
+        }
+        .accessibilityLabel("Compartir ficha").help("Compartir ficha").disabled(store.isOffline)
+        .sheet(isPresented:$presented) {
+            NavigationStack { CRMShareSettings(kind:kind,id:id,name:name).id(id) }
+            #if os(iOS)
+            .presentationDetents([.medium,.large]).presentationDragIndicator(.visible)
+            #elseif os(macOS)
+            .frame(minWidth:380,minHeight:360)
+            #endif
+        }
     }
 }
 
 private struct CRMShareSettings:View {
     let kind:String
     let id:String
+    let name:String
     @EnvironmentObject private var store:PayrollStore
     @Environment(\.dismiss) private var dismiss
     @State private var links:[CRMItem]=[]
     @State private var files:[CRMItem]=[]
-    @State private var selection=Set<String>()
+    @State private var excluded=Set<String>()
+    @State private var created:CRMItem?
     @State private var days=7
     @State private var busy=false
     @State private var ready=false
     @State private var error:String?
     @State private var requestID=UUID().uuidString.lowercased()
+
+    private var included:[String] { files.map(\.id).filter { !excluded.contains($0) } }
+
     var body:some View {
         Form {
-            if let error { Section { InlineError(message:error);Button("Actualizar"){Task { await load() }} } }
+            if let error {
+                Section { InlineError(message:error);Button("Actualizar"){Task { await load() }} }
+            }
             if ready {
-                Section {
-                    Picker("Vencimiento",selection:$days){ForEach([7,30,90],id:\.self){Text("\($0) días").tag($0)}}
-                    if !files.isEmpty {
-                        DisclosureGroup("Elegir comprobantes (\(selection.count))") {
-                            Text("Selecciona solo archivos que puedas mostrar completos a este destinatario.").font(.footnote)
-                            ForEach(files){f in Toggle(isOn:Binding(get:{selection.contains(f.id)},set:{enabled in
-                                if enabled {selection.insert(f.id)}else{selection.remove(f.id)}
-                            })){VStack(alignment:.leading){Text(f.value["name"].text);Text(f.value["event"].text+" · "+f.value["date"].text+" · "+CRMFields.money(f.value["amount"].number)).font(.caption)}}
+                if let created, let url=shareURL(created) {
+                    Section {
+                        Label("Enlace listo",systemImage:"checkmark.circle.fill").foregroundStyle(.green)
+                        Text(details(created)).font(.subheadline).foregroundStyle(.secondary)
+                        ShareLink(item:url) { Label("Compartir enlace",systemImage:"square.and.arrow.up") }
+                            .buttonStyle(.borderedProminent)
+                        Button("Crear otro enlace") { self.created=nil }
+                    } header: { Text(name) }
+                } else {
+                    Section {
+                        VStack(alignment:.leading,spacing:8) {
+                            Text("Vencimiento").font(.subheadline)
+                            Picker("Vencimiento",selection:$days) {
+                                ForEach([7,30,90],id:\.self){ Text("\($0) días").tag($0) }
+                            }.pickerStyle(.segmented)
+                        }
+                        if files.isEmpty {
+                            Label("Sin comprobantes",systemImage:"paperclip").foregroundStyle(.secondary)
+                        } else {
+                            DisclosureGroup {
+                                let all=included.count==files.count
+                                Button(all ? "Desmarcar todos" : "Seleccionar todos") { excluded=all ? Set(files.map(\.id)) : [] }
+                                ForEach(files){ file in
+                                    Toggle(isOn:Binding(get:{!excluded.contains(file.id)},set:{on in
+                                        if on { excluded.remove(file.id) } else { excluded.insert(file.id) }
+                                    })) {
+                                        VStack(alignment:.leading,spacing:3) {
+                                            Text(file.value["name"].text)
+                                            Text([kind=="empresario" ? file.value["event"].text : "",file.value["date"].text,CRMFields.money(file.value["amount"].number)].filter{!$0.isEmpty}.joined(separator:" · "))
+                                                .font(.caption).foregroundStyle(.secondary)
+                                        }
+                                    }
+                                }
+                            } label: {
+                                HStack { Label("Comprobantes",systemImage:"paperclip"); Spacer(); Text("\(included.count) de \(files.count)").foregroundStyle(.secondary) }
+                            }
+                        }
+                        Button { Task { await change(nil) } } label:{
+                            Label("Crear enlace",systemImage:"link").frame(maxWidth:.infinity)
+                        }.buttonStyle(.borderedProminent)
+                    } header:{ Text(name).textCase(nil) }
+                }
+                if !links.isEmpty {
+                    Section {
+                        DisclosureGroup("Enlaces activos (\(links.count))") {
+                            ForEach(links){ link in
+                                VStack(alignment:.leading,spacing:8) {
+                                    Text(details(link)).font(.subheadline)
+                                    HStack {
+                                        if let url=shareURL(link) { ShareLink(item:url) { Label("Compartir",systemImage:"square.and.arrow.up") } }
+                                        Spacer()
+                                        Button("Revocar",role:.destructive) { Task { await change(link.id) } }
+                                    }.buttonStyle(.borderless)
+                                }.padding(.vertical,3)
                             }
                         }
                     }
-                    Button("Crear enlace"){Task{await change(nil)}}
-                } footer:{Text("Quien tenga el enlace podrá consultar esta ficha y sus abonos.")}
-                if !links.isEmpty {
-                    Section("Enlaces activos"){ForEach(links){link in
-                        VStack(alignment:.leading,spacing:6) {
-                            Text("Vence el "+String(link.value["expiresAt"].text.prefix(10))+" (UTC)")
-                            Text("Comprobantes: "+String(Int(link.value["receipts"].number))).font(.caption)
-                            if let url=URL(string:link.value["url"].text,relativeTo:store.client.baseURL)?.absoluteURL {
-                                ShareLink(item:url){Label("Compartir enlace",systemImage:"square.and.arrow.up")}.buttonStyle(.bordered)
-                            }
-                            Button("Revocar",role:.destructive){Task{await change(link.id)}}.buttonStyle(.borderless)
-                        }
-                    }}
                 }
-            } else if error==nil {ProgressView("Cargando enlaces…")}
-        }.navigationTitle("Compartir ficha").disabled(busy)
-            .toolbar {ToolbarItem(placement:.cancellationAction){Button("Cerrar"){dismiss()}}}
-            .task{await load()}
-            .onChange(of:selection){_,_ in requestID=UUID().uuidString.lowercased()}
+            } else if error==nil { ProgressView("Cargando opciones…") }
+        }.navigationTitle("Compartir ficha").jacInlineTitle().disabled(busy)
+            .toolbar { ToolbarItem(placement:.cancellationAction){ Button("Cerrar"){dismiss()} } }
+            .task { await load() }
+            .onChange(of:excluded){_,_ in requestID=UUID().uuidString.lowercased()}
             .onChange(of:days){_,_ in requestID=UUID().uuidString.lowercased()}
     }
+
+    private func shareURL(_ link:CRMItem) -> URL? {
+        URL(string:link.value["url"].text,relativeTo:store.client.baseURL)?.absoluteURL
+    }
+
+    private func details(_ link:CRMItem) -> String {
+        let count=Int(link.value["receipts"].number)
+        let files=count==0 ? "Sin comprobantes" : "\(count) comprobante" + (count==1 ? "" : "s")
+        let rawDate=link.value["expiresAt"].text
+        let expiration=CalendarClock.instant(rawDate).map {
+            $0.formatted(Date.FormatStyle(date:.abbreviated,time:.omitted,locale:Locale(identifier:"es_CO"),timeZone:CalendarClock.calendar.timeZone))
+        } ?? String(rawDate.prefix(10))
+        return "Vence el \(expiration) · \(files)"
+    }
+
     private func load() async {
         do {
             let data=try await store.client.crmProfileShares(kind:kind,id:id)
-            links=data["links"].crmItems;files=data["files"].crmItems;ready=true;error=nil
-        } catch {ready=false;links=[];files=[];self.error=store.reportReadFailure(error)}
+            links=data["links"].crmItems
+            files=data["files"].crmItems
+            ready=true;error=nil
+        } catch {
+            ready=false;links=[];files=[];created=nil;self.error=store.reportReadFailure(error)
+        }
     }
+
     private func change(_ revoke:String?) async {
-        guard !busy else{return};busy=true;defer{busy=false}
+        guard !busy else { return }
+        busy=true
+        defer { busy=false }
         let command:JSONValue = revoke.map { .object(["action":.string("revoke"),"linkId":.string($0)]) }
-            ?? .object(["action":.string("create"),"linkId":.string(requestID),"days":.number(Double(days)),"files":.array(selection.sorted().map{.string($0)})])
+            ?? .object(["action":.string("create"),"linkId":.string(requestID),"days":.number(Double(days)),"files":.array(included.map{.string($0)})])
         do {
-            _=try await store.client.crmProfileShares(kind:kind,id:id,command:command)
-            requestID=UUID().uuidString.lowercased();await load()
-        } catch {self.error=store.reportReadFailure(error)}
+            let result=try await store.client.crmProfileShares(kind:kind,id:id,command:command)
+            if let revoke {
+                links.removeAll{ $0.id==revoke }
+                if created?.id==revoke { created=nil }
+            } else {
+                let link=CRMItem(value:result["link"])
+                links.removeAll{ $0.id==link.id }
+                links.insert(link,at:0);created=link
+            }
+            requestID=UUID().uuidString.lowercased();error=nil
+        } catch { self.error=store.reportReadFailure(error) }
     }
 }

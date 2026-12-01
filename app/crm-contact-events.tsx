@@ -28,10 +28,10 @@ const monthName = new Intl.DateTimeFormat('es-CO', {month:'short', timeZone:'UTC
 const paymentDate = new Intl.DateTimeFormat('es-CO', {day:'numeric', month:'short', year:'numeric', timeZone:'UTC'});
 type Payment = {id:string; amount:number; paymentDate:string; status:string};
 
-export function ContactProfileHead({children, back, busy, id}: {id:string; children:ReactNode; back:()=>void; busy:boolean}) {
+export function ContactProfileHead({children, back, busy, id, name}: {id:string; name:string; children:ReactNode; back:()=>void; busy:boolean}) {
   return <header className="contact-profile-head">
     <button type="button" className="contact-back" onClick={back} disabled={busy}><span aria-hidden="true">←</span> Empresarios</button>
-    <div>{children}<small>Valores en COP</small></div><ShareRecord kind="empresario" id={id}/>
+    <div className="contact-profile-titlebar"><div className="crm-share-title">{children}<ShareRecord kind="empresario" id={id} name={name}/></div><small>Valores en COP</small></div>
   </header>;
 }
 
@@ -83,7 +83,7 @@ function EventPayments({event, api, openShow}: {event:ContactEvent; api:CrmReque
     </section>}
     {event.reconciliation && <section><h4>Abonos de conciliación</h4>
       {receipts.length ? <ul>{receipts.map(p=><PaymentRow key={p.id} date={p.date} amount={p.amount}/>)}</ul> : <p>Sin abonos vinculados.</p>}
-    {!show && <ShareRecord kind="evento" id={event.id}/>}</section>}
+    {!show && <ShareRecord kind="evento" id={event.id} name={event.title}/>}</section>}
   </div>;
 }
 

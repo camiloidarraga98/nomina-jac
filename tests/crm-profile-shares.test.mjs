@@ -69,6 +69,17 @@ test('Fichas externas por evento y empresario con comprobantes optativos y revoc
   assert.equal((await read(contact.url)).status,410);assert.equal((await read(contact.url+'/comprobante/'+fa)).status,410);
   assert.equal((await read(event.url)).status,200);
   await run("UPDATE jac_crm_profile_shares SET expires_at='2000-01-01' WHERE id=?",event.id);assert.equal((await read(event.url)).status,410);
+  // A contact can have more receipts across its events than a single show normally does.
+  await run(`WITH RECURSIVE numbers(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM numbers WHERE n<160)
+    INSERT INTO jac_notice_attachments(id,notice_id,file_key,filename,mime_type,size,state,expires_at)
+    SELECT 'bulk-'||n,original.notice_id,'fixture/'||n,'recibo-'||n||'.pdf','application/pdf',9,'ready',''
+    FROM numbers CROSS JOIN jac_notice_attachments original WHERE original.id=?`,fa.slice(2));
+  const many=(await (await manage('empresario',ac)).json()).files.map(file=>file.id);
+  assert.ok(many.length>150);
+  const large=await create('empresario',ac,many);
+  assert.equal(large.receipts,many.length);
+  assert.equal((await read(large.url)).status,200);
+  assert.equal((await read(large.url+'/comprobante/'+other.file)).status,410);
   await run('UPDATE payroll_users SET active=0 WHERE id=?',owner);assert.equal((await read(history.url)).status,410);
  }finally{await close();}
 });

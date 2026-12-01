@@ -4,7 +4,7 @@ export function integrateCards(source){
  function update(match,value){source=source.replace(match[0],()=>value);}
  const active=once(/([\w$]+)===\x60contacts\x60&&[\w$]+&&\(0,([\w$]+)\.jsx\)\(([\w$]+),\{api:([\w$]+),onChanged:\(\)=>void [\w$]+\(\),openShow:[\w$]+=>void [\w$]+\([\w$]+\)\}\)/g);
  const [,section,runtime,contacts]=active,h='(0,'+runtime+'.jsx)';
- const title=once(/children:([\w$]+)\?\.show.title\|\|\x60Cuenta del show\x60/g),detail=title[1];
+ const title=once(/\(0,[\w$]+\.jsx\)\([\w$]+,\{children:([\w$]+)\?\.show\.title\|\|\x60Cuenta del show\x60\}\)/g),detail=title[1];
  const root=once(new RegExp('function '+contacts+'\\(\\{api:([\\w$]+),onChanged:([\\w$]+),openShow:([\\w$]+)\\}\\)','g'));
  const event=once(/JACContactEvents,\{api:([\w$]+),shows:([\w$]+)\.shows,reconciliationEvents:[\w$]+\.reconciliationEvents,openShow:show=>\{([\w$]+)\(null\);([\w$]+)\(show\)\}\},[\w$]+\.contact.id\)/g);
  const [,api,contact,setContact,open]=event;
@@ -15,8 +15,10 @@ export function integrateCards(source){
  update(active,active[0].replace('{api:','{accountOpen:!!'+detail+',api:'));
  update(root,root[0].replace('{api:','{accountOpen:jacAccountOpen,api:'));
  update(event,'JACContactEvents,{api:'+api+',shows:'+contact+'.shows,reconciliationEvents:'+contact+'.reconciliationEvents,openShow:'+open+'},'+contact+'.contact.id),'+h+'(JacContactReturn,{accountOpen:jacAccountOpen,id:'+contact+'.contact.id,api:'+api+',update:'+setContact+'})');
- update(once(/JacContactHead,\{back:/g),'JacContactHead,{id:'+contact+'.contact.id,back:');
- update(tabs,section+'===`contacts`&&'+h+'(`button`,{type:"button",className:"contact-back",disabled:'+close[1]+',onClick:()=>{'+close[2]+'},children:"← Volver al empresario"}),'+h+'(JacShareRecord,{kind:"evento",id:'+detail+'.show.id},'+detail+'.show.id),'+tabs[0]);
- update(once(/from "\/assets\/jac-eventos-empresario-v3\.js";/g),'from "/assets/jac-eventos-empresario-v4.js";');
- return 'import {ShareRecord as JacShareRecord,ContactReturn as JacContactReturn} from "/assets/jac-eventos-empresario-v4.js";\n'+source;
+ update(once(/JacContactHead,\{back:/g),'JacContactHead,{id:'+contact+'.contact.id,name:'+contact+'.contact.name,back:');
+ const share=h+'(JacShareRecord,{kind:"evento",id:'+detail+'.show.id,name:'+detail+'.show.title},'+detail+'.show.id)';
+ update(title,'(0,'+runtime+'.jsxs)("div",{className:"crm-share-title crm-show-title",children:['+title[0]+','+detail+'&&'+share+']})');
+ update(tabs,section+'===`contacts`&&'+h+'(`button`,{type:"button",className:"contact-back",disabled:'+close[1]+',onClick:()=>{'+close[2]+'},children:"← Volver al empresario"}),'+tabs[0]);
+ update(once(/from "\/assets\/jac-eventos-empresario-v3\.js";/g),'from "/assets/jac-eventos-empresario-v5.js";');
+ return 'import {ShareRecord as JacShareRecord,ContactReturn as JacContactReturn} from "/assets/jac-eventos-empresario-v5.js";\n'+source;
 }

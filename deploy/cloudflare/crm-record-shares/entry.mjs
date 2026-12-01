@@ -3,15 +3,15 @@ export * from './__PREVIOUS__';
 import {shareAPI,publicPath,crmProfileShareHttp} from './jac-crm-profile-shares.mjs';
 import {integrateCards} from './client.mjs';
 import {contactView,styles} from 'jac-record-assets';
-const panel='/assets/jac-vista-crm-panel-v4.js',basePanel='/assets/jac-vista-crm-panel-v3.js';
-const events='/assets/jac-eventos-empresario-v4.js',css='/assets/jac-ficha-empresario-v4.css';
+const panel='/assets/jac-vista-crm-panel-v5.js',basePanel='/assets/jac-vista-crm-panel-v3.js';
+const events='/assets/jac-eventos-empresario-v5.js',css='/assets/jac-ficha-empresario-v5.css';
 let compiled;
 export default {...application,async fetch(request,env,ctx){
  const url=new URL(request.url),p=url.pathname;
  if(env.JAC_READY!=='1')return application.fetch(request,env,ctx);
  if(p===shareAPI||p.startsWith(publicPath))return crmProfileShareHttp(request);
  const fromProfile=url.searchParams.get('origen')==='empresarios',show=url.searchParams.get('show')||'';
- if(p==='/crm/reconciliation'&&fromProfile&&/^[\w-]{1,160}$/.test(show)&&request.method==='GET'){
+ if(!PREVIOUS_HAS_SHARES&&p==='/crm/reconciliation'&&fromProfile&&/^[\w-]{1,160}$/.test(show)&&request.method==='GET'){
   const response=await application.fetch(request,env,ctx);
   if(response.status===401)return new HTMLRewriter().on('a[href^="/acceso?"]',{element(el){
    el.setAttribute('href','/acceso?returnTo='+encodeURIComponent('/crm/reconciliation?origen=empresarios&show='+encodeURIComponent(show)));
@@ -21,7 +21,7 @@ export default {...application,async fetch(request,env,ctx){
    const src=new URL(el.getAttribute('src'),url);src.searchParams.set('ficha','evento-v1');el.setAttribute('src',src.pathname+src.search);
   }}).transform(response);
  }
- if(p==='/reconciliation/app.js'&&url.searchParams.get('ficha')==='evento-v1'&&request.method==='GET'){
+ if(!PREVIOUS_HAS_SHARES&&p==='/reconciliation/app.js'&&url.searchParams.get('ficha')==='evento-v1'&&request.method==='GET'){
   url.searchParams.delete('ficha');
   const response=await application.fetch(new Request(url,request),env,ctx);
   if(!response.ok)return response;
