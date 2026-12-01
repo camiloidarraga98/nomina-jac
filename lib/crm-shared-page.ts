@@ -1,33 +1,79 @@
-import type {ReceiptOption,SharedRecord,RecordKind} from './crm-shared-record';
+import type {ReceiptOption,SharedRecord,RecordKind,SharedEvent,SharedPayment} from './crm-shared-record';
+import {sharedPageStyle} from './crm-shared-page-style';
 
-const money=new Intl.NumberFormat('es-CO',{style:'currency',currency:'COP',maximumFractionDigits:2,minimumFractionDigits:0});
+const pesos=new Intl.NumberFormat('es-CO',{style:'currency',currency:'COP',maximumFractionDigits:2,minimumFractionDigits:0});
 const day=new Intl.DateTimeFormat('es-CO',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
-const esc=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
+const month=new Intl.DateTimeFormat('es-CO',{month:'short',timeZone:'UTC'});
 const expiry=new Intl.DateTimeFormat('es-CO',{dateStyle:'medium',timeStyle:'short',timeZone:'America/Bogota'});
-const date=(s:string)=>/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s+'T12:00:00Z'))?esc(day.format(new Date(s+'T12:00:00Z'))):'Sin fecha';
-const css=`*{box-sizing:border-box}body{margin:0;background:#f3f7fa;color:#15364a;font:16px/1.5 system-ui,sans-serif}header{background:#103447;color:white;padding:15px max(5vw,calc((100% - 900px)/2));font-weight:650}main{max-width:940px;margin:auto;padding:32px 20px}h1{font-size:clamp(26px,4vw,38px);line-height:1.15;margin:5px 0 9px}h2{font-size:20px;margin:0}h3{font-size:16px;margin:18px 0 4px}p{margin:4px 0;color:#4f6778}article{background:white;border:1px solid #d7e2e9;border-radius:12px;padding:20px;margin:16px 0}summary{cursor:pointer}summary h2{display:inline}dl{display:flex;flex-wrap:wrap;gap:12px 48px;margin:16px 0}dt{font-size:13px;color:#526a7b}dd{margin:0;font-size:19px;font-weight:600}ul{padding:0;margin:0;list-style:none}li{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:9px 0;border-top:1px solid #e2eaf0}li span{display:flex;align-items:center;flex-wrap:wrap;gap:12px}a{color:#0066a0}small{color:#4d687b}nav{display:flex;gap:18px;flex-wrap:wrap;margin:15px 0}nav a[aria-current]{font-weight:600}.summary{background:#e3eff7;padding:14px 20px;border-radius:10px}`;
-export function sharedPage(kind:RecordKind, record:SharedRecord,files:ReceiptOption[],path:string,expires:string,activeOnly:boolean) {
- const ledgers=new Map<string,typeof record.payments>(),attachments=new Map<string,ReceiptOption[]>();
- for(const p of record.payments){const k=p.event+p.ledger;const group=ledgers.get(k)??[];group.push(p);ledgers.set(k,group);}
- for(const f of files){const k=f.payment+f.ledger;const group=attachments.get(k)??[];group.push(f);attachments.set(k,group);}
- const contact=kind==='empresario';
- const today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Bogota',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
- const upcoming=record.events.filter(e=>e.date>today&&e.eligible),events=contact&&activeOnly?upcoming:record.events;
- const nav=contact?'<nav aria-label="Eventos"><a '+(!activeOnly?'aria-current="page" ':'')+'href="'+path+'">Todos los eventos ('+record.events.length+')</a><a '+(activeOnly?'aria-current="page" ':'')+'href="'+path+'?vista=activos">Eventos activos ('+upcoming.length+')</a></nav>':'';
- const accounts=events.filter(e=>e.eligible&&e.sale!==null);
- const total=(field:'sale'|'balance')=>money.format(accounts.reduce((sum,e)=>sum+Math.round(Math.max(0,e[field]??0)*100),0)/100);
- const totals=contact&&accounts.length?'<dl class="summary"><div><dt>Venta total</dt><dd>'+total('sale')+'</dd></div><div><dt>Saldo total por cobrar</dt><dd>'+total('balance')+'</dd></div></dl>':'';
- const cards=events.map(e=>{
-  const payments=['CRM','Conciliación'].map(source=>{
-   const group=ledgers.get(e.id+source)??[];
-   return group.length?'<h3>Abonos '+(source==='CRM'?'del CRM':'de conciliación')+'</h3><ul>'+group.map(p=>{
-    const links=(attachments.get(p.id+p.ledger)??[]).map((f,i)=>'<a href="'+path+'/comprobante/'+encodeURIComponent(f.id)+'">Comprobante '+(i+1)+'</a>').join('');
-    return '<li><time>'+date(p.date)+'</time><span>'+links+'<strong>'+money.format(p.amount)+'</strong></span></li>';
-   }).join('')+'</ul>':'';
-  }).join('');
-  const terms=e.paid===null?'':'<dl><div><dt>Precio de venta</dt><dd>'+(e.sale===null?'Por definir':money.format(e.sale))+'</dd></div><div><dt>Abonos del CRM</dt><dd>'+money.format(e.paid)+'</dd></div><div><dt>' +((e.balance??0)<0?'Saldo a favor':'Saldo por cobrar')+'</dt><dd>'+(e.balance===null?'Por calcular':money.format(Math.abs(e.balance)))+'</dd></div></dl>';
-  const title='<h2>'+esc(e.title)+'</h2>',meta='<p>'+date(e.date)+(e.city?' · '+esc(e.city):'')+'</p>';
-  return '<article>'+(contact?'<details'+(events.length===1?' open':'')+'><summary>'+title+'</summary>':'')+meta+terms+(payments||'<p>Sin abonos registrados.</p>')+(contact?'</details>':'')+'</article>';
- }).join('');
- return '<!doctype html><html lang="es-CO"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(record.name)+' · JAC Music</title><style>'+css+'</style><header>JAC Music</header><main><small>Ficha '+(contact?'de empresario':'de evento')+' · Solo lectura</small><h1>'+esc(record.name)+'</h1>'+nav+totals+(cards||'<article>Sin eventos en esta vista.</article>')+'<small>Valores en COP · Enlace válido hasta el '+esc(expiry.format(new Date(expires)))+' (hora de Colombia)</small></main></html>';
+const colombianDay=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Bogota',year:'numeric',month:'2-digit',day:'2-digit'});
+const escapeHTML=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
+function asDate(s:string){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(s))return null;
+  const d=new Date(s+'T12:00:00Z');
+  return Number.isFinite(d.valueOf())&&d.toISOString().startsWith(s)?d:null;
+}
+function dateLabel(value:string){const date=asDate(value);return date?day.format(date):'Sin fecha';}
+function tile(date:Date|null){
+  return date?'<time class="date-tile" datetime="'+date.toISOString().slice(0,10)+'" aria-label="'+day.format(date)+'"><strong>'+date.getUTCDate()+'</strong><small>'+month.format(date).replace('.','')+'</small></time>':'<span class="date-tile" aria-hidden="true">—</span>';
+}
+function metric(label:string,value:string,primary=false){
+  return '<div class="metric'+(primary?' primary':'')+'"><dt>'+label+'</dt><dd>'+value+'</dd></div>';
+}
+function sale(e:SharedEvent){return e.sale===null?'Por definir':pesos.format(e.sale);}
+function balance(e:SharedEvent){return e.balance===null?'Por calcular':pesos.format(Math.abs(e.balance));}
+function balanceLabel(e:SharedEvent){return e.balance!==null&&e.balance<0?'Saldo a favor':'Saldo por cobrar';}
+function grouped<T>(items:T[],key:(item:T)=>string){
+  const result=new Map<string,T[]>();
+  for(const item of items){const id=key(item),group=result.get(id);if(group)group.push(item);else result.set(id,[item]);}
+  return result;
+}
+
+export function sharedPage(kind:RecordKind,record:SharedRecord,files:ReceiptOption[],path:string,expires:string,activeOnly:boolean){
+  const contact=kind==='empresario',today=colombianDay.format(new Date());
+  const all=record.events.map(e=>({...e,date:e.date??'',title:e.title||'Evento sin nombre',city:e.city??''}));
+  const upcoming=all.filter(e=>e.date>today && e.eligible);
+  const events=[...(contact&&activeOnly?upcoming:all)].sort((a,b)=>{
+    const nextA=a.date>=today,nextB=b.date>=today;
+    if(nextA!==nextB)return nextA?-1:1;
+    return (nextA?a.date.localeCompare(b.date):b.date.localeCompare(a.date))||a.title.localeCompare(b.title,'es-CO')||a.id.localeCompare(b.id);
+  });
+  const payments=grouped(record.payments,p=>p.event+'|'+p.ledger),attachments=grouped(files,f=>f.payment+'|'+f.ledger);
+  const fileBase=path.replace(/\/$/,'')+'/comprobante/';
+  function movements(e:SharedEvent){
+    function paymentRow(p:SharedPayment){
+      const receipts=attachments.get(p.id+'|'+p.ledger)??[];
+      const links=receipts.map((f,i)=>'<a href="'+fileBase+encodeURIComponent(f.id)+'">Descargar comprobante'+(receipts.length>1?' '+(i+1):'')+'</a>').join('');
+      return '<li><time>'+dateLabel(p.date)+'</time><strong>'+pesos.format(p.amount)+'</strong><span class="files">'+links+'</span></li>';
+    }
+    const groups=['CRM','Conciliación'].map(source=>{
+      const rows=payments.get(e.id+'|'+source);
+      return rows?.length?'<section class="payments"><h3>Abonos '+(source==='CRM'?'del CRM':'de conciliación')+'</h3><ul>'+rows.map(paymentRow).join('')+'</ul></section>':'';
+    }).join('');
+    return '<div class="detail">'+(e.paid===null?'':'<p class="date-line">Abonado en el CRM · <strong>'+pesos.format(e.paid)+'</strong></p>')+(groups||'<p class="empty">Sin abonos registrados.</p>')+'</div>';
+  }
+  function eventCard(e:SharedEvent){
+    if(!contact)return '<article class="event standalone"><h2>Abonos del evento</h2>'+movements(e)+'</article>';
+    const date=asDate(e.date);
+    const meta=[escapeHTML(e.city),date?date.getUTCFullYear():'Sin fecha',e.eligible?'':'Fuera del total'].filter(Boolean).join(' · ');
+    return '<details class="event"'+(events.length===1?' open':'')+'><summary class="row">'+tile(date)+
+      '<span class="identity"><strong class="name">'+escapeHTML(e.title)+'</strong><span class="meta">'+meta+'</span></span>'+
+      '<span class="amount"><span class="money-label">Precio de venta</span><strong>'+sale(e)+'</strong></span>'+
+      '<span class="amount balance"><span class="money-label">'+balanceLabel(e)+'</span><strong>'+balance(e)+'</strong></span>'+
+      '<span class="view-payments"><span class="when-closed">Ver abonos</span><span class="when-open">Ocultar</span><i class="chevron" aria-hidden="true"></i></span></summary>'+movements(e)+'</details>';
+  }
+  const accounts=events.filter(e=>e.eligible&&e.sale!==null);
+  const total=(field:'sale'|'balance')=>pesos.format(accounts.reduce((sum,e)=>sum+Math.round(Math.max(0,e[field]??0)*100),0)/100);
+  const first=events[0];
+  const summary=contact?(accounts.length?metric('Venta total',total('sale'))+metric('Saldo total por cobrar',total('balance'),true):''):
+    first?metric('Precio de venta',sale(first))+metric(balanceLabel(first),balance(first),true):'';
+  function tab(label:string,count:number,active:boolean,selected:boolean){
+    return '<a href="'+path+(active?'?vista=activos':'')+'"'+(selected?' aria-current="page"':'')+'>'+label+' <span class="count">'+count+'</span></a>';
+  }
+  const filters=contact?'<div class="events-head"><h2>Eventos</h2><nav class="tabs" aria-label="Eventos">'+tab('Todos',record.events.length,false,!activeOnly)+tab('Activos',upcoming.length,true,activeOnly)+'</nav></div>':'';
+  const subtitle=contact?'Ficha de empresario':first?[dateLabel(first.date),escapeHTML(first.city)].filter(Boolean).join(' · '):'Ficha de evento';
+  return '<!doctype html><html lang="es-CO"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'+escapeHTML(record.name)+' · JAC Music</title><style>'+sharedPageStyle+'</style></head><body>'+
+    '<header class="brand"><div class="wrap"><img src="/document-jac-logo.png" width="88" height="34" alt="JAC Music"><span class="access"><i class="lock" aria-hidden="true"></i>Solo lectura</span></div></header>'+
+    '<main class="wrap"><div class="title"><p>'+subtitle+'</p><h1>'+escapeHTML(record.name)+'</h1></div>'+
+    (summary?'<dl class="metrics">'+summary+'</dl>':'')+filters+'<div class="event-list">'+(events.map(eventCard).join('')||'<p class="empty event empty-card">'+(activeOnly?'Sin eventos activos.':'Sin eventos registrados.')+'</p>')+'</div>'+
+    '<footer class="foot"><span>Valores en pesos colombianos (COP)</span><span>Vigente hasta el '+escapeHTML(expiry.format(new Date(expires)))+' · Hora de Colombia</span></footer></main></body></html>';
 }

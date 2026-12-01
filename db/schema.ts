@@ -49,10 +49,15 @@ export const crmProfileShares=sqliteTable('jac_crm_profile_shares',{
  id:text('id').primaryKey().notNull(),kind:text('kind').notNull(),recordId:text('record_id').notNull(),
  tokenHash:text('token_hash').notNull().unique(),tokenCipher:text('token_cipher').notNull(),
  actorId:text('actor_id').notNull(),actorVersion:integer('actor_version').notNull(),receipts:text('receipts').notNull().default('[]'),
- durationDays:integer('duration_days').notNull(),createdAt:text('created_at').notNull(),
+ named:integer('named').notNull().default(0),durationDays:integer('duration_days').notNull(),createdAt:text('created_at').notNull(),
  expiresAt:text('expires_at').notNull(),revokedAt:text('revoked_at').notNull().default('')
 },t=>[index('jac_crm_profile_shares_record').on(t.kind,t.recordId,t.revokedAt,t.expiresAt),
- check('jac_crm_profile_shares_kind',sql`${t.kind} in ('evento','empresario')`),check('jac_crm_profile_shares_duration',sql`${t.durationDays} in (7,30,90)`)]);
+ check('jac_crm_profile_shares_named',sql`${t.named} in (0,1)`),check('jac_crm_profile_shares_kind',sql`${t.kind} in ('evento','empresario')`),check('jac_crm_profile_shares_duration',sql`${t.durationDays} in (7,30,90)`)]);
+
+export const crmContactSharePaths=sqliteTable('jac_crm_contact_share_paths',{
+ contactId:text('contact_id').primaryKey(),slug:text('slug').notNull().unique(),
+ shareId:text('share_id').unique().references(()=>crmProfileShares.id,{onDelete:'set null'})
+});
 
 export const crmPlans=sqliteTable('jac_crm_plans',{showId:text('show_id').primaryKey(),budget:text('budget').notNull().default('{}'),tasks:text('tasks').notNull().default('[]'),version:integer('version').notNull().default(1),writeNonce:text('write_nonce').notNull().default(''),updatedAt:text('updated_at').notNull()});
 export const crmPayrollLinks=sqliteTable('jac_crm_payroll_links',{showId:text('show_id').primaryKey(),periodId:text('period_id').notNull(),payrollShowId:text('payroll_show_id').notNull()},t=>[uniqueIndex('jac_crm_payroll_links_unique').on(t.periodId,t.payrollShowId)]);

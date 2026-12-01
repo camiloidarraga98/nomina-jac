@@ -19,6 +19,6 @@ export function integrateCards(source){
  const share=h+'(JacShareRecord,{kind:"evento",id:'+detail+'.show.id,name:'+detail+'.show.title},'+detail+'.show.id)';
  update(title,'(0,'+runtime+'.jsxs)("div",{className:"crm-share-title crm-show-title",children:['+title[0]+','+detail+'&&'+share+']})');
  update(tabs,section+'===`contacts`&&'+h+'(`button`,{type:"button",className:"contact-back",disabled:'+close[1]+',onClick:()=>{'+close[2]+'},children:"← Volver al empresario"}),'+tabs[0]);
- update(once(/from "\/assets\/jac-eventos-empresario-v3\.js";/g),'from "/assets/jac-eventos-empresario-v5.js";');
- return 'import {ShareRecord as JacShareRecord,ContactReturn as JacContactReturn} from "/assets/jac-eventos-empresario-v5.js";\n'+source;
+ update(once(/from "\/assets\/jac-eventos-empresario-v3\.js";/g),'from "/assets/jac-eventos-empresario-v6.js";');
+ return 'import {ShareRecord as JacShareRecord,ContactReturn as JacContactReturn} from "/assets/jac-eventos-empresario-v6.js";\n'+source;
 }

@@ -1575,6 +1575,8 @@ private struct CRMShareSettings:View {
     @State private var files:[CRMItem]=[]
     @State private var excluded=Set<String>()
     @State private var created:CRMItem?
+    @State private var address=""
+    @State private var copied=false
     @State private var days=7
     @State private var busy=false
     @State private var ready=false
@@ -1589,13 +1591,16 @@ private struct CRMShareSettings:View {
                 Section { InlineError(message:error);Button("Actualizar"){Task { await load() }} }
             }
             if ready {
+                if !address.isEmpty {
+                    Text((store.client.baseURL.host ?? "")+address).font(.subheadline).foregroundStyle(.secondary).textSelection(.enabled)
+                }
                 if let created, let url=shareURL(created) {
                     Section {
-                        Label("Enlace listo",systemImage:"checkmark.circle.fill").foregroundStyle(.green)
+                        Label(copied ? "Enlace copiado" : "Enlace listo",systemImage:"checkmark.circle.fill").foregroundStyle(.green)
                         Text(details(created)).font(.subheadline).foregroundStyle(.secondary)
                         ShareLink(item:url) { Label("Compartir enlace",systemImage:"square.and.arrow.up") }
                             .buttonStyle(.borderedProminent)
-                        Button("Crear otro enlace") { self.created=nil }
+                        Button(address.isEmpty ? "Crear otro enlace" : "Cambiar vencimiento o archivos") { self.created=nil;copied=false }
                     } header: { Text(name) }
                 } else {
                     Section {
@@ -1627,7 +1632,7 @@ private struct CRMShareSettings:View {
                             }
                         }
                         Button { Task { await change(nil) } } label:{
-                            Label("Crear enlace",systemImage:"link").frame(maxWidth:.infinity)
+                            Label(address.isEmpty ? "Crear enlace" : "Copiar enlace",systemImage:"link").frame(maxWidth:.infinity)
                         }.buttonStyle(.borderedProminent)
                     } header:{ Text(name).textCase(nil) }
                 }
@@ -1638,7 +1643,7 @@ private struct CRMShareSettings:View {
                                 VStack(alignment:.leading,spacing:8) {
                                     Text(details(link)).font(.subheadline)
                                     HStack {
-                                        if let url=shareURL(link) { ShareLink(item:url) { Label("Compartir",systemImage:"square.and.arrow.up") } }
+                                        if (address.isEmpty || link.value["published"].flag),let url=shareURL(link) { ShareLink(item:url) { Label("Compartir",systemImage:"square.and.arrow.up") } }
                                         Spacer()
                                         Button("Revocar",role:.destructive) { Task { await change(link.id) } }
                                     }.buttonStyle(.borderless)
@@ -1674,6 +1679,12 @@ private struct CRMShareSettings:View {
             let data=try await store.client.crmProfileShares(kind:kind,id:id)
             links=data["links"].crmItems
             files=data["files"].crmItems
+            address=data["address"].text
+            if let publication=links.first(where:{ $0.value["published"].flag }) {
+                created=publication;days=Int(publication.value["days"].number)
+                let selected=Set(publication.value["files"].elements.map(\.text))
+                excluded=Set(files.map(\.id)).subtracting(selected)
+            }
             ready=true;error=nil
         } catch {
             ready=false;links=[];files=[];created=nil;self.error=store.reportReadFailure(error)
@@ -1684,17 +1695,27 @@ private struct CRMShareSettings:View {
         guard !busy else { return }
         busy=true
         defer { busy=false }
-        let command:JSONValue = revoke.map { .object(["action":.string("revoke"),"linkId":.string($0)]) }
-            ?? .object(["action":.string("create"),"linkId":.string(requestID),"days":.number(Double(days)),"files":.array(included.map{.string($0)})])
+        var settings:[String:JSONValue]=["action":.string("create"),"linkId":.string(requestID),"days":.number(Double(days)),"files":.array(included.map{.string($0)})]
+        if !address.isEmpty { settings["replaces"] = .string(links.first(where:{ $0.value["published"].flag })?.id ?? "") }
+        let command:JSONValue = revoke.map { .object(["action":.string("revoke"),"linkId":.string($0)]) } ?? .object(settings)
         do {
             let result=try await store.client.crmProfileShares(kind:kind,id:id,command:command)
             if let revoke {
                 links.removeAll{ $0.id==revoke }
-                if created?.id==revoke { created=nil }
+                if created?.id==revoke { created=nil;excluded=[];days=7;copied=false }
             } else {
                 let link=CRMItem(value:result["link"])
-                links.removeAll{ $0.id==link.id }
+                links.removeAll{ $0.id==link.id || $0.value["published"].flag }
                 links.insert(link,at:0);created=link
+                if !address.isEmpty,let url=shareURL(link) {
+                    #if os(iOS)
+                    UIPasteboard.general.string=url.absoluteString
+                    copied=true
+                    #elseif os(macOS)
+                    NSPasteboard.general.clearContents()
+                    copied=NSPasteboard.general.setString(url.absoluteString,forType:.string)
+                    #endif
+                }
             }
             requestID=UUID().uuidString.lowercased();error=nil
         } catch { self.error=store.reportReadFailure(error) }

@@ -1,6 +1,10 @@
 ## Compartir una ficha de evento o de empresario
 
-Pulsa el ícono de compartir junto al nombre de la ficha, elige **7, 30 o 90 días** y pulsa **Crear enlace**. Los comprobantes individuales disponibles aparecen seleccionados. Abre **Comprobantes** para excluir archivos antes de crear el enlace. El destinatario puede consultar los abonos de esa ficha y los archivos elegidos. Puedes revocar el acceso desde **Enlaces activos**.
+En una ficha de empresario, pulsa el ícono de compartir junto al nombre. JAC prepara una dirección como `/empresario/pipe-acosta/`. Elige la vigencia y pulsa **Copiar enlace** para publicarla. Cualquier persona con la dirección puede consultar la ficha mientras esté vigente. Si ya está publicada, copiarla conserva la fecha de vencimiento y los archivos elegidos. **Cambiar vencimiento o archivos** actualiza esa misma dirección para todos sus destinatarios.
+
+La ficha pública muestra venta y saldo por evento y los totales de la vista. **Activos** muestra los eventos posteriores al día de consulta en Colombia. Al desplegar un evento aparecen sus abonos y los comprobantes publicados.
+
+La ficha individual de un evento se comparte desde **Crear enlace**. En ambas fichas puedes elegir **7, 30 o 90 días**, desmarcar archivos en **Comprobantes** y revocar el acceso desde **Enlaces activos**.
 
 ## Recuperación de recibos, recortes verificados y giro manual · 11 noviembre 2026
 

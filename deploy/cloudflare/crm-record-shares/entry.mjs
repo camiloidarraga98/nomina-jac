@@ -1,15 +1,15 @@
 import application from './__PREVIOUS__';
 export * from './__PREVIOUS__';
-import {shareAPI,publicPath,crmProfileShareHttp} from './jac-crm-profile-shares.mjs';
+import {shareAPI,publicPath,contactSharePath,crmProfileShareHttp} from './jac-crm-profile-shares.mjs';
 import {integrateCards} from './client.mjs';
 import {contactView,styles} from 'jac-record-assets';
-const panel='/assets/jac-vista-crm-panel-v5.js',basePanel='/assets/jac-vista-crm-panel-v3.js';
-const events='/assets/jac-eventos-empresario-v5.js',css='/assets/jac-ficha-empresario-v5.css';
+const panel='/assets/jac-vista-crm-panel-v6.js',basePanel='/assets/jac-vista-crm-panel-v3.js';
+const events='/assets/jac-eventos-empresario-v6.js',css='/assets/jac-ficha-empresario-v6.css';
 let compiled;
 export default {...application,async fetch(request,env,ctx){
  const url=new URL(request.url),p=url.pathname;
  if(env.JAC_READY!=='1')return application.fetch(request,env,ctx);
- if(p===shareAPI||p.startsWith(publicPath))return crmProfileShareHttp(request);
+ if(p===shareAPI||p.startsWith(publicPath)||p.startsWith(contactSharePath))return crmProfileShareHttp(request);
  const fromProfile=url.searchParams.get('origen')==='empresarios',show=url.searchParams.get('show')||'';
  if(!PREVIOUS_HAS_SHARES&&p==='/crm/reconciliation'&&fromProfile&&/^[\w-]{1,160}$/.test(show)&&request.method==='GET'){
   const response=await application.fetch(request,env,ctx);

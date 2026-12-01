@@ -6,9 +6,9 @@ import {Dialog, DialogContent, DialogTitle} from '@/components/ui/dialog';
 import {crmMoney} from '@/lib/crm-show';
 import type {RecordKind} from '@/lib/crm-shared-record';
 
-type LinkInfo = {id:string; url:string; expiresAt:string; receipts:number};
+type LinkInfo = {id:string; url:string; expiresAt:string; receipts:number; published?:boolean; days?:number; files?:string[]};
 type FileInfo = {id:string; name:string; event:string; date:string; amount:number; preview:string};
-type Settings = {links:LinkInfo[]; files:FileInfo[]};
+type Settings = {links:LinkInfo[]; files:FileInfo[]; address?:string};
 type Scope = {kind:RecordKind; id:string};
 
 async function shareRequest<T>({kind, id}:Scope, body?:Record<string,unknown>):Promise<T> {
@@ -47,7 +47,15 @@ function ShareForm({kind,id}:Scope) {
     let current = true;
     setError('');
     shareRequest<Settings>({kind,id}).then(settings => {
-      if (current) setData(settings);
+      if (!current) return;
+      setData(settings);
+      const publication=settings.links.find(l=>l.published);
+      setCreated(publication??null);
+      if (publication) {
+        const saved=new Set(publication.files);
+        setExcluded(new Set(settings.files.filter(f=>!saved.has(f.id)).map(f=>f.id)));
+        setDays(publication.days??7);
+      }
     }).catch(e => { if (current) setError(e.message); });
     return () => { current = false; };
   },[kind,id,attempt]);
@@ -72,16 +80,18 @@ function ShareForm({kind,id}:Scope) {
       if (revoke) {
         await shareRequest({kind,id},{action:'revoke',linkId:revoke});
         setData({...data,links:data.links.filter(link=>link.id!==revoke)});
-        if (created?.id===revoke) setCreated(null);
+        if (created?.id===revoke) {setCreated(null);setExcluded(new Set());setDays(7);}
         setStatus('Enlace revocado.');
       } else {
         requestID.current ||= crypto.randomUUID();
         const {link} = await shareRequest<{link:LinkInfo}>({kind,id},{
-          action:'create',linkId:requestID.current,days,files:included.map(f=>f.id)
+          action:'create',linkId:requestID.current,days,files:included.map(f=>f.id),
+          ...(data.address?{replaces:data.links.find(l=>l.published)?.id??''}:{})
         });
         requestID.current = '';
-        setData({...data,links:[link,...data.links.filter(l=>l.id!==link.id)]});
+        setData({...data,links:[link,...data.links.filter(l=>l.id!==link.id && !l.published)]});
         setLinksOpen(false); setCreated(link);
+        if(data.address) await copy(link);
       }
     } catch(e) {
       setError(e instanceof Error ? e.message : 'No se pudo guardar el enlace.');
@@ -101,6 +111,7 @@ function ShareForm({kind,id}:Scope) {
     {!data && !error && <p className="crm-share-notice" role="status">Cargando opciones…</p>}
     {error && <div className="crm-share-error" role="alert">{error} {!data && <button type="button" onClick={()=>setAttempt(n=>n+1)}>Reintentar</button>}</div>}
     {data && <>
+      {data.address && <p className="crm-share-address">{window.location.host}{data.address}</p>}
       {created ? <div className="crm-share-result">
         <span className="crm-share-success-icon"><Check size={19} aria-hidden="true"/></span>
         <div><h3>Enlace listo</h3><p>Vence el {localDate.format(new Date(created.expiresAt))} · {receiptCount(created.receipts)}</p></div>
@@ -134,8 +145,8 @@ function ShareForm({kind,id}:Scope) {
       </>}
       <div className="crm-share-primary-row">
         {created ? <button ref={copyButton} type="button" className="crm-share-primary" onClick={()=>void copy(created)}><Copy size={17} aria-hidden="true"/>Copiar enlace</button>
-          : <button type="button" className="crm-share-primary" disabled={busy} onClick={()=>void change()}><Link2 size={17} aria-hidden="true"/>{busy?'Guardando…':'Crear enlace'}</button>}
-        {created && <button type="button" className="crm-share-text-action" onClick={()=>{setCreated(null);setStatus('');setManualURL('');}}>Crear otro enlace</button>}
+          : <button type="button" className="crm-share-primary" disabled={busy} onClick={()=>void change()}><Link2 size={17} aria-hidden="true"/>{busy?'Guardando…':data.address?'Copiar enlace':'Crear enlace'}</button>}
+        {created && <button type="button" className="crm-share-text-action" onClick={()=>{setCreated(null);setStatus('');setManualURL('');}}>{data.address?'Cambiar vencimiento o archivos':'Crear otro enlace'}</button>}
       </div>
       {data.links.length > 0 && <section className="crm-share-history">
         <button type="button" className="crm-share-disclosure" aria-expanded={linksOpen} aria-controls={fieldID+'-links'} onClick={()=>setLinksOpen(open=>!open)}>
@@ -143,7 +154,7 @@ function ShareForm({kind,id}:Scope) {
         </button>
         <div id={fieldID+'-links'} hidden={!linksOpen}>{linksOpen && <ul>{data.links.map(link=><li key={link.id}>
           <span>Vence el {localDate.format(new Date(link.expiresAt))}<small>{receiptCount(link.receipts)}</small></span>
-          <button type="button" className="crm-share-text-action" onClick={()=>void copy(link)}>Copiar</button>
+          {(!data.address||link.published) && <button type="button" className="crm-share-text-action" onClick={()=>void copy(link)}>Copiar</button>}
           <button type="button" className="crm-share-text-action" disabled={busy} onClick={()=>void change(link.id)}>Revocar</button>
         </li>)}</ul>}</div>
       </section>}

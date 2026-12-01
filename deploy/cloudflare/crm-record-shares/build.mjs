@@ -3,12 +3,13 @@ import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 const [out,previous,live]=process.argv.slice(2);
-const upgrade=previous==='jac-crm-sharing-entry.mjs',from=upgrade?'v4':'v3';
-if(!live||(!upgrade&&previous!=='jac-contact-profile-entry.mjs'))throw Error('Revisa la versión activa de las fichas.');
+const revisions={'jac-contact-profile-entry.mjs':'v3','jac-crm-sharing-entry.mjs':'v4','jac-crm-sharing-controls.mjs':'v5'};
+const from=revisions[previous],upgrade=from!=='v3';
+if(!live||!from)throw Error('Revisa la versión activa de las fichas.');
 const here=fileURLToPath(new URL('.',import.meta.url)),get=n=>readFile(resolve(live,n),'utf8'),put=(n,data)=>writeFile(resolve(out,n),data);
 await mkdir(out,{recursive:true});
 function replace(s,from,to){if(s.split(from).length!==2)throw Error('Revisa el activo '+from);return s.replace(from,to);}
-await put('jac-benefits-entry.mjs',replace(replace(await get('jac-benefits-entry.mjs'),'/assets/jac-vista-crm-panel-'+from+'.js','/assets/jac-vista-crm-panel-v5.js'),'/assets/jac-ficha-empresario-'+from+'.css','/assets/jac-ficha-empresario-v5.css'));
+await put('jac-benefits-entry.mjs',replace(replace(await get('jac-benefits-entry.mjs'),'/assets/jac-vista-crm-panel-'+from+'.js','/assets/jac-vista-crm-panel-v6.js'),'/assets/jac-ficha-empresario-'+from+'.css','/assets/jac-ficha-empresario-v6.css'));
 const services={'./payroll-auth-store':'authenticatedSession','./payroll-auth-crypto':'sessionToken','./crm-access':'crmGuard','./crm-core':'canCrm','./payroll-permissions':'sectionSql','./payroll-mail':'mailKey'};
 const names=Object.values(services).join(','),server=await get('index.js');
 for(const name of Object.values(services))if(!new RegExp('^(?:(?:async )?function |var |const )'+name+'\\b','m').test(server))throw Error('Revisa el servicio '+name);
@@ -29,7 +30,7 @@ const client=await build({entryPoints:['app/crm-contact-events.tsx'],write:false
  b.onLoad({filter:/.*/,namespace:'react'},a=>({contents:a.path==='react'?'import {i as get} from "'+framework+'";export const {useMemo,useState,useId,useEffect,useRef,createContext,useContext,createElement,forwardRef}=get();':'import {r as get} from "'+framework+'";export const {jsx,jsxs,Fragment}=get();'}));
 }}]});
 const css=await transform(await readFile('app/crm-contact-profile.css','utf8'),{loader:'css',minify:true});
-await build({stdin:{contents:(await readFile(resolve(here,'entry.mjs'),'utf8')).replaceAll('__PREVIOUS__',previous),resolveDir:here},bundle:true,minify:true,format:'esm',target:'es2022',define:{PREVIOUS_HAS_SHARES:String(upgrade)},outfile:resolve(out,'jac-crm-sharing-controls.mjs'),external:['./'+previous,'./jac-crm-profile-shares.mjs'],plugins:[{name:'assets',setup(b){
+await build({stdin:{contents:(await readFile(resolve(here,'entry.mjs'),'utf8')).replaceAll('__PREVIOUS__',previous),resolveDir:here},bundle:true,minify:true,format:'esm',target:'es2022',define:{PREVIOUS_HAS_SHARES:String(upgrade)},outfile:resolve(out,'jac-crm-contact-publication.mjs'),external:['./'+previous,'./jac-crm-profile-shares.mjs'],plugins:[{name:'assets',setup(b){
  b.onResolve({filter:/^jac-record-assets$/},()=>({path:'assets',namespace:'record'}));
  b.onLoad({filter:/.*/,namespace:'record'},()=>({contents:'export const contactView='+JSON.stringify(client.outputFiles[0].text)+', styles='+JSON.stringify(css.code)+';'}));
 }}]});
