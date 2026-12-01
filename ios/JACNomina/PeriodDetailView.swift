@@ -173,7 +173,7 @@ struct PeriodDetailView: View {
         Section {
             LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:12),count:typeSize.isAccessibilitySize ? 1:2),spacing:12) {
                 ForEach(ActivityKind.allCases) { kind in
-                    Button { selectedActivity = kind } label:{ JACAccessCard(title:kind.title,subtitle:"Consultar y gestionar",symbol:kind.symbol,tone:kind == .shows ? .blue:.teal) }
+                    Button { selectedActivity = kind } label:{ JACAccessCard(title:kind.title,symbol:kind.symbol,tone:kind == .shows ? .blue:.teal) }
                         .accessibilityIdentifier("activity.\(kind.rawValue)")
                 }
             }.buttonStyle(.plain)

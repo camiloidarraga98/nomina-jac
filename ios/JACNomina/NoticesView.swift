@@ -448,7 +448,7 @@ struct NoticesView: View {
                     } else if openingFile != nil {
                         Spacer(); ProgressView("Abriendo documento…"); Spacer()
                     } else {
-                        ContentUnavailableView("Selecciona un documento", systemImage: "doc.text", description: Text("Toca una ficha para ver aquí su PDF."))
+                        ContentUnavailableView("Selecciona un documento", systemImage: "doc.text")
                     }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }

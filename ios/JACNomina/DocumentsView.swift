@@ -744,7 +744,7 @@ struct MediaGalleryView: View {
                             }
                         }, denied: thumbnailDenied).id(request.id)
                     } else {
-                        ContentUnavailableView("Selecciona una foto", systemImage: "photo", description: Text("Explora la carpeta y consulta sus fotos aquí. Puedes ampliarlas a pantalla completa."))
+                        ContentUnavailableView("Selecciona una foto", systemImage: "photo")
                     }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
                     .accessibilityElement(children: .contain).accessibilityIdentifier("media.wide.preview")

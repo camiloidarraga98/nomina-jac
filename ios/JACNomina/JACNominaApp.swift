@@ -647,15 +647,13 @@ struct JACBadge: View {
 }
 struct JACAccessCard: View {
     let title: String
-    let subtitle: String
     let symbol: String
     var tone: JACTone = .blue
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack { JACIcon(symbol: symbol, tone: tone); Spacer(minLength: 0); Image(systemName: "arrow.up.right").font(.caption.bold()).foregroundStyle(tone.color) }
             Text(title).font(.system(.subheadline, design: .rounded, weight: .bold)).foregroundStyle(JACTheme.ink).fixedSize(horizontal: false, vertical: true)
-            Text(subtitle).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }.frame(maxWidth: .infinity, minHeight: 126, alignment: .topLeading).padding(16)
+        }.frame(maxWidth: .infinity, minHeight: 88, alignment: .topLeading).padding(16)
             .background(JACTheme.card, in: RoundedRectangle(cornerRadius: 22))
             .overlay(RoundedRectangle(cornerRadius: 22).stroke(tone.color.opacity(0.12), lineWidth: 1))
             .contentShape(RoundedRectangle(cornerRadius: 22))

@@ -3,7 +3,7 @@ import type {CrmShow} from './crm-show';
 import type {ContactReconciliationEvent} from './crm-contact-reconciliation';
 
 export type ContactEventScope = 'all' | 'active';
-type ContactEvent = {
+export type ContactEvent = {
   id: string;
   title: string;
   date: string;
@@ -36,7 +36,11 @@ export function contactEventsForScope(shows: CrmShow[], reconciliation: ContactR
   });
 
   let sales = 0, paid = 0, pending = 0, reconciled = 0;
+  let priced = 0, unpriced = 0, excluded = 0;
   for (const event of events) {
+    if (event.show ? !currentAccount(event.show) : event.reconciliation?.ignored) excluded++;
+    else if (event.show?.sale == null) unpriced++;
+    else priced++;
     if (event.show && currentAccount(event.show)) {
       sales += Math.round((event.show.sale ?? 0) * 100);
       paid += Math.round(event.show.paid * 100);
@@ -46,5 +50,5 @@ export function contactEventsForScope(shows: CrmShow[], reconciliation: ContactR
       reconciled += Math.round(payment.amount * 100);
     }
   }
-  return {events, sales: sales / 100, paid: paid / 100, pending: pending / 100, reconciled: reconciled / 100};
+  return {events, priced, unpriced, excluded, sales: sales / 100, paid: paid / 100, pending: pending / 100, reconciled: reconciled / 100};
 }

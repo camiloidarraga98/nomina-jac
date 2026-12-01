@@ -27,17 +27,17 @@ test('ambas fuentes comparten la fecha del evento y conservan sus importes por s
   assert.deepEqual(events.map(e=>e.id), ['compartido','solo-conciliación','sin-precio']);
   assert.equal(events[0].show, shows[2]);
   assert.equal(events[0].reconciliation.payments.length, 2);
-  assert.deepEqual(totals,{sales:100.25,paid:40.10,pending:60.15,reconciled:50.05});
+  assert.deepEqual(totals,{priced:1,unpriced:2,excluded:0,sales:100.25,paid:40.10,pending:60.15,reconciled:50.05});
   const {events:all, ...allTotals} = contactEventsForScope(shows, receipts, 'all', day);
   assert.equal(all.length, 10);
   assert.equal(all.filter(e=>e.id==='compartido').length, 1);
-  assert.deepEqual(allTotals,{sales:300.75,paid:120.30,pending:180.45,reconciled:355.05});
+  assert.deepEqual(allTotals,{priced:3,unpriced:3,excluded:4,sales:300.75,paid:120.30,pending:180.45,reconciled:355.05});
   const midnight = agendaDate(new Date('2026-12-02T05:00:00Z'));
   const next = contactEventsForScope(shows, receipts, 'active', midnight);
   assert.deepEqual(next.events.map(e=>e.id), ['solo-conciliación','sin-precio']);
   assert.equal(next.reconciled, 9.75);
   assert.equal(next.sales, 0);
   assert.deepEqual(contactEventsForScope(shows, receipts, 'active', '2028-01-05'),{
-    events:[], sales:0, paid:0, pending:0, reconciled:0
+    events:[], priced:0, unpriced:0, excluded:0, sales:0, paid:0, pending:0, reconciled:0
   });
 });

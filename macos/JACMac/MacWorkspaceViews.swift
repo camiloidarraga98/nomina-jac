@@ -11,7 +11,7 @@ extension FocusedValues {
 
 struct MacPageHeader: View {
     let title: String
-    let subtitle: String
+    var subtitle: String? = nil
     var symbol = "briefcase"
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
@@ -20,7 +20,7 @@ struct MacPageHeader: View {
                 .background(JACTheme.action.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
             VStack(alignment: .leading, spacing: 5) {
                 Text(title).font(.system(.title2, weight: .semibold))
-                Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
+                if let subtitle { Text(subtitle).font(.subheadline).foregroundStyle(.secondary) }
             }
             Spacer(minLength: 12)
         }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
@@ -82,7 +82,7 @@ struct MacManagementView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    MacPageHeader(title: "Configuración general", subtitle: "Las herramientas de tu equipo, en un solo lugar.", symbol: "gearshape")
+                    MacPageHeader(title: "Configuración general", symbol: "gearshape")
                     if store.error != nil || store.pending != nil || store.notice != nil {
                         VStack(alignment: .leading, spacing: 10) { OperationStatusSection() }
                     }

@@ -541,11 +541,7 @@ struct PeriodsView: View {
             List {
                 if store.hasOperationStatus { OperationStatusSection() }
                 #if os(macOS)
-                if archive {
-                    Section {
-                        JACFeatureBanner(eyebrow: "JAC · Archivo", title: "Cada cierre, a mano.", subtitle: "Consulta tus quincenas y documentos conservados.", symbol: "archivebox")
-                    }.jacStandaloneRow()
-                } else if overview.user.can("payroll") {
+                if !archive && overview.user.can("payroll") {
                     Section {
                         Button {
                             if let w = store.workspace { editor = PayrollEditorSession(kind: .period, workspace: w, detail: nil, record: PayrollEditorSession.newRecord(.period, workspace: w)) }

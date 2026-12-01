@@ -22,13 +22,6 @@ struct ManagementView: View {
             case .imageQuality:return "Calidad de las imágenes";case .notifications:return "Notificaciones";case .concepts:return "Conceptos y reglas";case .users:return "Usuarios y permisos"
             }
         }
-        var subtitle:String {
-            switch self {
-            case .account:return "Sesión y acceso";case .expenses:return "Facturas y reintegros";case .alerts:return "Avisos del equipo";case .crm:return "Ventas y preparación"
-            case .media:return "Fotos y videos del equipo";case .archive:return "Quincenas cerradas";case .employees:return "Personas y tarifas";case .mail:return "Documentos y envíos"
-            default:return ""
-            }
-        }
         var symbol:String {
             switch self {
             case .account:return "person.crop.circle";case .expenses:return "receipt";case .alerts:return "bell.badge";case .crm:return "briefcase"
@@ -63,9 +56,6 @@ struct ManagementView: View {
                     if store.hasOperationStatus {
                         VStack(alignment:.leading,spacing:12) { OperationStatusSection() }.padding(18).background(JACTheme.card,in:RoundedRectangle(cornerRadius:20))
                     }
-                    #if os(macOS)
-                    JACFeatureBanner(eyebrow:"JAC · Tu equipo",title:"Todo en su lugar.",subtitle:"Herramientas para lo que pasa antes y después del show.",symbol:"slider.horizontal.3",tone:.violet)
-                    #endif
                     Button {destination = .account} label:{HStack(spacing:14) {JACIcon(symbol:"person.crop.circle",tone:.blue);VStack(alignment:.leading,spacing:4) {Text("Mi cuenta").font(.headline);Text(user.displayName).font(.subheadline).foregroundStyle(.secondary)};Spacer();Image(systemName:"chevron.right").font(.caption.weight(.semibold))}.foregroundStyle(JACTheme.ink).padding(16).contentShape(Rectangle()).background(JACTheme.card,in:RoundedRectangle(cornerRadius:20))}.buttonStyle(.plain).accessibilityIdentifier("management.account")
                     if user.hasSection(.itineraries) || user.hasSection(.alerts) {Text("Tu día a día").font(.system(.headline,design:.rounded));cards((user.hasSection(.itineraries) ? [.expenses] : []) + (user.hasSection(.alerts) ? [.alerts] : []))}
                     if !administration.isEmpty {
@@ -76,7 +66,7 @@ struct ManagementView: View {
                             NavigationLink {
                                 TeamAttendanceView(administrator:user.id).privacySensitive().navigationTitle("Asistencia").jacInlineTitle()
                             } label: {
-                                JACAccessCard(title:"Asistencia",subtitle:"Personal, entradas y salidas",symbol:"person.badge.clock",tone:.teal)
+                                JACAccessCard(title:"Asistencia",symbol:"person.badge.clock",tone:.teal)
                             }.buttonStyle(.plain).accessibilityIdentifier("management.attendance")
                         }
                         #endif
@@ -117,7 +107,7 @@ struct ManagementView: View {
             ForEach(0..<((items.count+columnCount-1)/columnCount),id:\.self) { row in
                 HStack(alignment:.top,spacing:12) {
                     ForEach(Array(items.dropFirst(row*columnCount).prefix(columnCount))) { target in
-                        Button { destination=target } label: { JACAccessCard(title:target.title,subtitle:target.subtitle,symbol:target.symbol,tone:target.tone) }
+                        Button { destination=target } label: { JACAccessCard(title:target.title,symbol:target.symbol,tone:target.tone) }
                             .buttonStyle(.plain).accessibilityLabel(target.title).accessibilityIdentifier(target.identifier)
                     }
                     if columnCount == 2 && row*columnCount+1 >= items.count { Color.clear.frame(maxWidth:.infinity) }

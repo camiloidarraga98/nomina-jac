@@ -10,7 +10,6 @@ enum MusicSection: String, Codable, CaseIterable, Identifiable {
     case warmup, tracks, demos, studio
     var id: String { rawValue }
     var title: String { switch self { case .warmup: "Para Calentar"; case .tracks: "Pistas"; case .demos: "Maquetas"; case .studio: "Música estudio" } }
-    var subtitle: String { switch self { case .warmup: "Antes de salir al escenario"; case .tracks: "Las canciones de Jhon Alex, de la A a la Z"; case .demos: "Ideas y demos para escuchar y elegir"; case .studio: "Lo que está tomando forma en el estudio" } }
     var icon: String { switch self { case .warmup: "flame"; case .tracks: "mic"; case .demos: "headphones"; case .studio: "slider.horizontal.3" } }
     var color: Color { switch self {case .warmup: .orange; case .tracks: JACTheme.action; case .demos: .purple; case .studio: .teal} }
 }
@@ -542,7 +541,7 @@ struct MusicLibraryView: View {
                         Button {section=item;search=""} label:{
                             HStack(spacing:16) {
                                 Image(systemName:item.icon).font(.title2).foregroundStyle(item.color).frame(width:58,height:58).background(item.color.opacity(0.1),in:RoundedRectangle(cornerRadius:16))
-                                VStack(alignment:.leading,spacing:5) {Text(item.title).font(.headline).foregroundStyle(JACTheme.ink);Text(item.subtitle).font(.caption).foregroundStyle(.secondary);Text("\(library?.tracks.filter{$0.section==item}.count ?? 0) audios").font(.caption2).foregroundStyle(.secondary)}
+                                VStack(alignment:.leading,spacing:5) {Text(item.title).font(.headline).foregroundStyle(JACTheme.ink);Text("\(library?.tracks.filter{$0.section==item}.count ?? 0) audios").font(.caption2).foregroundStyle(.secondary)}
                                 Spacer();Image(systemName:"chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                             }.padding(.vertical,8)
                         }.buttonStyle(.plain).accessibilityIdentifier("music.section."+item.rawValue)

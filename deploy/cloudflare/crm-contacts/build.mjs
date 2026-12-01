@@ -1,79 +1,66 @@
-// Update the CRM modules in the deployed JAC Worker while retaining its other features and assets.
+// Build against the active release so its other Workers, bindings and immutable assets stay available.
 import {build, transform} from 'esbuild';
 import {readFile, writeFile, mkdir, readdir} from 'node:fs/promises';
 import {resolve, dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {cleanCopy} from './copy.mjs';
 
 const [out, previous, live] = process.argv.slice(2);
-const entryName = 'jac-contact-scope-entry.mjs';
-if (!out || !live || !/^[\w.-]+\.m?js$/.test(previous) || previous === entryName) {
-  throw Error('Indica el destino, el módulo principal anterior y el directorio de la versión vigente.');
+if (!out || !live || previous !== 'jac-contact-scope-entry.mjs') throw Error('Indica los módulos vigentes de la versión de eventos activos.');
+const here = fileURLToPath(new URL('.',import.meta.url));
+const get = name => readFile(resolve(live,name),'utf8');
+async function put(name,text) {
+  const path = resolve(out,name);
+  await mkdir(dirname(path),{recursive:true});
+  await writeFile(path,text);
 }
-await mkdir(out, {recursive:true});
-const here = fileURLToPath(new URL('.', import.meta.url));
-const get = name => readFile(resolve(live, name), 'utf8');
-async function put(name, content) {
-  const path = resolve(out, name);
-  await mkdir(dirname(path), {recursive:true});
-  await writeFile(path, content);
+function replaceOnce(source,from,to) {
+  if (source.split(from).length !== 2) throw Error('Revisa el módulo vigente antes de actualizarlo: '+from);
+  return source.replace(from,()=>to);
 }
-function replaceOnce(source, from, to) {
-  if (source.split(from).length !== 2) throw Error('Revisa el módulo vigente antes de actualizar la ficha.');
-  return source.replace(from, () => to);
+const mf = await get('__vite_rsc_assets_manifest.js'), server = await get('index.js');
+const modules = ['crm-panel','payroll-app','media-panel','music-panel','notices-panel','notification-settings'];
+const originals = {}, imports = {};
+for (const module of modules) {
+  const hashes = new Set([...server.matchAll(new RegExp('assets/('+module+'-[\\w-]+\\.js)','g'))].map(m=>'/assets/'+m[1]));
+  if (hashes.size !== 1) throw Error('Comprueba el módulo '+module);
+  const [hash] = hashes;
+  const url = '/assets/jac-vista-'+module+'-v3.js';
+  imports[hash] = url;
+  originals[url] = module === 'crm-panel' ? '/assets/jac-empresarios-crm-v2.js' :
+    module === 'payroll-app' ? '/assets/jac-nomina-app-comision-v1.js' : hash;
 }
-let server = await get('index.js');
-const original = server.match(/assets\/(crm-panel-[\w-]{8}\.js)/)?.[1];
-if (!original) throw Error('Falta la referencia al panel del CRM.');
-const hasHistory = server.includes('import {contactReconciliationEvents as jacReadContactEvents}');
-const contactQuery = 'SELECT * FROM jac_crm_shows WHERE contact_id=? ORDER BY show_date DESC,id';
-server = replaceOnce(server, contactQuery + ' LIMIT 1001', contactQuery);
-const priorLimits = [...server.matchAll(/if\s*\(shows\.length\s*>\s*(?:1e3|1000)\)\s*throw new CrmFailure\("Esta ficha excede [^"]+",\s*413\);/g)];
-if (priorLimits.length !== 1) throw Error('Revisa el límite anterior de la ficha de empresario.');
-server = replaceOnce(server, priorLimits[0][0], '');
-async function compactRegion(source, label, update = text => text) {
-  const marker = '//#region ' + label + '\n';
-  const start = source.indexOf(marker), end = source.indexOf('//#endregion', start);
-  if (start < 0 || end < 0) throw Error('No se encontró ' + label);
-  const region = source.slice(start + marker.length, end);
-  const compact = await transform(update(region), {format:'esm',target:'esnext',minifyWhitespace:true,treeShaking:false,legalComments:'inline'});
-  return replaceOnce(source, region, compact.code);
-}
-if (!hasHistory) {
-  const updated = await compactRegion(server, 'lib/crm-workspace.ts', region => replaceOnce(region,
-    'await authorize$3(u, g);\n\treturn {\n\t\tcontact,',
-    'const reconciliationEvents=await jacReadContactEvents(db,id);\n\tawait authorize$3(u, g);\n\treturn {\n\t\treconciliationEvents,\n\t\tcontact,'));
-  await put('index.js', 'import {contactReconciliationEvents as jacReadContactEvents} from "./jac-contact-events.mjs";\n' + updated);
-} else await put('index.js', server);
-const backend = await build({entryPoints:['lib/crm-contact-reconciliation.ts'],bundle:true,minify:true,format:'esm',target:'es2022',write:false});
-await put('jac-contact-events.mjs',backend.outputFiles[0].text);
-
 const shell = await get('jac-benefits-entry.mjs');
-const oldPanel = '/assets/jac-empresarios-crm-v1.js', newPanel = '/assets/jac-empresarios-crm-v2.js';
-const fallback = hasHistory ? oldPanel : '/assets/' + original + '?original';
-await put('jac-benefits-entry.mjs', hasHistory
-  ? replaceOnce(shell, JSON.stringify(oldPanel), JSON.stringify(newPanel))
-  : replaceOnce(shell, '[originalUI]:currentUI', '[originalUI]:currentUI,"/assets/' + original + '":' + JSON.stringify(newPanel)));
-
-// The control plane limits the complete multipart upload. Compact only this sheet's SSR module.
-const panels = (await readdir(resolve(live,'ssr/assets'))).filter(name => /^crm-panel-[\w-]+\.js$/.test(name));
-if (panels.length !== 1) throw Error('Revisa el panel del CRM en el Worker.');
-const ssr = 'ssr/assets/' + panels[0];
-await put(ssr, await compactRegion(await get(ssr), 'app/crm-workspace.tsx'));
-
+const marker = '[originalUI]:currentUI,"/assets/crm-panel-D5C3iVcg.js":"/assets/jac-empresarios-crm-v2.js"';
+const withMap = replaceOnce(shell,marker,JSON.stringify(imports).slice(1,-1));
+await put('jac-benefits-entry.mjs',replaceOnce(withMap,'<script type="importmap">','<link rel="stylesheet" href="/assets/jac-ficha-empresario-v3.css"><script type="importmap">'));
+const chunks = await readdir(resolve(live,'ssr/assets'));
+for (const module of modules) {
+  const matches = chunks.filter(f=>new RegExp('^'+module+'-[\\w-]+\\.js$').test(f));
+  if (matches.length !== 1) throw Error('Revisa el módulo SSR '+module);
+  const path = 'ssr/assets/'+matches[0];
+  const original = await get(path), cleaned = cleanCopy(original);
+  if (cleaned === original) throw Error('No se encontró la copia de interfaz en '+path);
+  // Compact only transformed SSR modules. This also leaves room in the version upload.
+  const compact = await transform(cleaned,{format:'esm',target:'esnext',minifyWhitespace:true,treeShaking:false,legalComments:'inline',charset:'utf8'});
+  await put(path,compact.code);
+}
+const landing = cleanCopy(server);
+if (landing !== server) await put('index.js',landing);
 const framework = '/assets/framework-CXnKph_e.js';
-if (!(await get('__vite_rsc_assets_manifest.js')).includes('"' + framework + '"')) throw Error('Revisa el runtime de React vigente.');
-const view = await build({entryPoints:['app/crm-contact-events.tsx'],bundle:true,minify:true,write:false,format:'esm',target:'es2022',jsx:'automatic',external:[framework],
-  plugins:[{name:'published-react',setup(b){
-    b.onResolve({filter:/^react(\/jsx-runtime)?$/},args=>({path:args.path,namespace:'jac-contact'}));
-    b.onLoad({filter:/.*/,namespace:'jac-contact'},args=>({contents:args.path==='react'
-      ? 'import {i as react} from "'+framework+'";export const {useState,useEffect,useId}=react();'
+if (!mf.includes('"'+framework+'"')) throw Error('Revisa el runtime de React.');
+const bundle = await build({entryPoints:['app/crm-contact-events.tsx'],bundle:true,write:false,minify:true,charset:'utf8',
+  format:'esm',target:'es2022',jsx:'automatic',external:[framework],plugins:[{name:'published-react',setup(b){
+    b.onResolve({filter:/^react(\/jsx-runtime)?$/},args=>({path:args.path,namespace:'jac-react'}));
+    b.onLoad({filter:/.*/,namespace:'jac-react'},args=>({contents:args.path==='react'
+      ? 'import {i as react} from "'+framework+'";export const {useState,useEffect,useId,useMemo}=react();'
       : 'import {r as runtime} from "'+framework+'";export const {jsx,jsxs,Fragment}=runtime();'}));
   }}]});
+const css = await transform(await readFile('app/crm-contact-profile.css','utf8'),{loader:'css',minify:true});
+const payload = 'export const originals='+JSON.stringify(originals)+', styles='+JSON.stringify(css.code)+', contactView='+JSON.stringify(bundle.outputFiles[0].text)+';';
 const entry = await readFile(resolve(here,'entry.mjs'),'utf8');
-await build({stdin:{contents:entry.replaceAll('__PREVIOUS__',previous).replaceAll('__CRM_ASSET__',original).replaceAll('__FALLBACK__',fallback),resolveDir:here},
-  outfile:resolve(out,entryName),bundle:true,minify:true,format:'esm',target:'es2022',external:['./'+previous],
-  plugins:[{name:'contact-client',setup(b){
-    b.onResolve({filter:/^\.\/jac-contact-client\.mjs$/},()=>({path:resolve(here,'client.mjs')}));
-    b.onResolve({filter:/^\.\/jac-contact-view\.mjs$/},()=>({path:'view',namespace:'jac-view'}));
-    b.onLoad({filter:/.*/,namespace:'jac-view'},()=>({contents:'export const contactView='+JSON.stringify(view.outputFiles[0].text)}));
+await build({stdin:{contents:entry.replaceAll('__PREVIOUS__',previous),resolveDir:here},bundle:true,minify:true,format:'esm',target:'es2022',
+  outfile:resolve(out,'jac-contact-profile-entry.mjs'),external:['./'+previous],plugins:[{name:'assets',setup(b){
+    b.onResolve({filter:/^jac-contact-assets$/},()=>({path:'assets',namespace:'jac-compiled'}));
+    b.onLoad({filter:/.*/,namespace:'jac-compiled'},()=>({contents:payload}));
   }}]});
