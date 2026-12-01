@@ -62,7 +62,7 @@ Cambiar Calendar, el precio o los abonos no reescribe quincenas existentes ni ci
 
 ## Cancelar un evento
 
-En **CRM → Shows y abonos**, abre la ficha, selecciona **Cancelar evento** y confirma el nombre y la fecha. Esta acción está disponible para administradores en la web, en la app y en el MCP con el permiso **Cancelar eventos del CRM**. El listado y la ficha de empresario muestran el estado **Cancelado**. La venta y el saldo del evento salen de los totales activos y las nuevas quincenas excluyen ese show.
+En **CRM → Shows y abonos**, abre la ficha y pulsa el botón de tres puntos **Más opciones del evento** junto a **Compartir ficha**. Elige **Cancelar evento** y confirma el nombre y la fecha. Esta acción está disponible para administradores en la web, en la app y en el MCP con el permiso **Cancelar eventos del CRM**. El listado y la ficha de empresario muestran el estado **Cancelado**. La venta y el saldo del evento salen de los totales activos y las nuevas quincenas excluyen ese show.
 
 La ficha conserva el precio histórico, los abonos y sus comprobantes. La cancelación queda registrada con fecha y usuario. Una devolución requiere su propio registro contable. Las quincenas anteriores conservan sus datos. Agenda JAC muestra **Cancelado** en el día y retira el evento de «Próximos». La copia en Google Calendar conserva el título original.
 

@@ -212,15 +212,8 @@ struct CRMHomeView:View {
     }
     @ViewBuilder private var wideShowDetail: some View {
         if let id = selectedWideShow, !crm.denied {
-            VStack(alignment: .leading, spacing: 0) {
-                let title=feed["shows"].elements.first(where:{ $0["id"].text == id })?["title"].text ?? "Detalle del show"
-                HStack {
-                    Text(title).font(.headline)
-                    Spacer()
-                    CRMShareButton(kind:"evento",id:id,name:title).id(id)
-                }.padding(.horizontal,18).padding(.vertical,8)
-                CRMShowView(id: id, contacts: feed["contacts"], feed: feed, embedded: true).id(id)
-            }.accessibilityElement(children: .contain).accessibilityIdentifier("crm.wide.detail")
+            CRMShowView(id:id,contacts:feed["contacts"],feed:feed,embedded:true).id(id)
+                .accessibilityElement(children:.contain).accessibilityIdentifier("crm.wide.detail")
         } else {
             ContentUnavailableView("Selecciona un show", systemImage: "briefcase")
         }
@@ -484,8 +477,31 @@ struct CRMShowView:View {
     #if os(iOS)
     @State private var siigoOpen=false
     #endif
+    private var showTitle:String {
+        let title=detail["show"]["title"].text
+        return title.isEmpty ? (feed["shows"].elements.first { $0["id"].text == id }?["title"].text ?? "Show") : title
+    }
+    @ViewBuilder private var eventActions:some View {
+        CRMShareButton(kind:"evento",id:id,name:showTitle).id(id)
+        if writable && detail["show"]["status"].text == "active" {
+            Menu {
+                Button("Cancelar evento",role:.destructive) { cancellation=detail["show"] }
+                    .accessibilityIdentifier("crm.cancel")
+            } label:{
+                Label("Más opciones del evento",systemImage:"ellipsis.circle").labelStyle(.iconOnly).frame(minWidth:44,minHeight:44)
+            }.disabled(busy).help("Más opciones del evento").accessibilityLabel("Más opciones del evento")
+                .accessibilityIdentifier("crm.event.options")
+        }
+    }
     var body:some View {
         VStack(spacing:0) {
+            if embedded {
+                HStack {
+                    Text(showTitle).font(.headline)
+                    Spacer()
+                    eventActions
+                }.padding(.horizontal,18).padding(.vertical,8)
+            }
             Picker("Sección del show",selection:$tab) { Text("Cuenta").tag("account");Text("Rentabilidad").tag("profit");Text("Preparación").tag("tasks") }
                 .pickerStyle(.segmented).accessibilityIdentifier("crm.show.sections").padding(.horizontal,18).padding(.vertical,10)
             List {
@@ -494,10 +510,10 @@ struct CRMShowView:View {
                 else { CRMPlanView(id:id,show:detail["show"],tab:tab,data:$planData,draft:$planDraft) }
             }.scrollContentBackground(.hidden).refreshable { await load() }
         }.jacSurface()
-            .modifier(CRMShowNavigationTitle(title: detail["show"]["title"].text.isEmpty ? "Show" : detail["show"]["title"].text, embedded: embedded)).jacRefreshCommand { Task { await load() } }
+            .modifier(CRMShowNavigationTitle(title:showTitle,embedded:embedded)).jacRefreshCommand { Task { await load() } }
             .toolbar {
                 if !embedded && !detail.isNull {
-                    ToolbarItem(placement:.jacTrailing) { CRMShareButton(kind:"evento",id:id,name:detail["show"]["title"].text) }
+                    ToolbarItemGroup(placement:.jacTrailing) { eventActions }
                 }
             }
             .task(id: isWorkspaceActive) { guard isWorkspaceActive else { return }; if detail.isNull { tab=initialTab };await load();while !Task.isCancelled {do{try await Task.sleep(for:.seconds(30));if isWorkspaceActive {await load()}}catch{break}} }
@@ -542,9 +558,6 @@ struct CRMShowView:View {
             CRMFilesView(owner:item.id,files:item.value["files"],version:Int(item.value["version"].number),contact:false)
             if !store.isOffline,!["deleted","deleting"].contains(detail["show"]["sourceState"].text),item.value["status"].text == "recorded" { Button("Anular abono",role:.destructive) { editor=CRMEditorRequest(kind:.void,record:item.value) } }
         }.padding(.vertical,6) };if detail["payments"].elements.isEmpty { Text("Sin abonos registrados").foregroundStyle(.secondary) } }
-        if writable && detail["show"]["status"].text == "active" {
-            Section { Button("Cancelar evento",role:.destructive) { cancellation=detail["show"] }.disabled(busy).accessibilityIdentifier("crm.cancel") }
-        }
         if detail["show"]["sourceState"].text != "deleted",!detail.isNull { Section { Button("Eliminar evento",role:.destructive) { Task { await prepareRemoval() } }.disabled(store.isOffline || busy).accessibilityIdentifier("crm.delete") } }
     } }
     private var writable:Bool { !store.isOffline && !detail.isNull && detail["show"]["status"].text != "cancelled" && !["deleted","deleting"].contains(detail["show"]["sourceState"].text) }

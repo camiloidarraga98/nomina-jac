@@ -6,6 +6,7 @@ import {Input} from '@/components/ui/input';
 import {Dialog,DialogContent,DialogTitle,DialogDescription} from '@/components/ui/dialog';
 import {ShareRecord} from './crm-share-control';
 import {CancelEvent} from './crm-cancel-event';
+import './crm-event-options.css';
 import {DialogClose} from '@/components/ui/dialog';
 import CopInput from './cop-input';
 import CrmCreateForm,{type CrmCalendar} from './crm-create-form';
@@ -68,9 +69,16 @@ export default function CrmPanel(){
   </section>
   <section className="panel crm-sheet"><div className="panel-title"><h2>Control de abonos JAC · Google Sheets</h2>{feed?.sheets.url&&<a className="btn" href={feed.sheets.url} target="_blank" rel="noreferrer">Abrir hoja<ExternalLink size={16}/></a>}</div><p className="panel-note">Cada abono genera una fila con show, fecha del show, fecha del abono, valor y enlace a sus comprobantes privados. La hoja es una copia; el saldo se controla en JAC.</p>{feed?.sheets.error&&<p className="panel-note message error">{feed.sheets.error}</p>}<div className="crm-sheet-actions">{!feed?.sheets.connected?<><Button className="primary" onClick={()=>void connect()} disabled={busy}>Conectar Google Sheets</Button><small>Usa jacmusicestudios@gmail.com. En su proyecto de Google deben estar activas Drive API y Sheets API.</small></>:!feed.sheets.ready?<Button onClick={()=>void sheetOperation('createSheet')} disabled={busy}>{feed.sheets.creationState==='uncertain'?'Verificar hoja':'Crear Control de abonos JAC'}</Button>:<><span>{feed.sheets.pending?feed.sheets.pending+' abonos pendientes de sincronizar':'Abonos sincronizados'}</span><Button variant="outline" onClick={()=>void sheetOperation('syncSheets')} disabled={busy}><RefreshCw/>Reintentar sincronización</Button></>}</div></section>
   </>}
-  <Dialog open={!!detail} onOpenChange={v=>{if(!v&&!busy){setDetail(null);selectedID.current='';openPayment.current='';const url=new URL(location.href);url.searchParams.delete('abono');url.searchParams.delete('evento');history.replaceState(history.state,'',url.pathname+url.search);}}}><DialogContent className="payroll-dialog crm-detail" onEscapeKeyDown={protectCrmContactSuggestions}><div className="crm-share-title crm-show-title"><DialogTitle>{detail?.show.title||'Cuenta del show'}</DialogTitle>{detail&&<ShareRecord key={detail.show.id} kind="evento" id={detail.show.id} name={detail.show.title}/>}</div><DialogDescription>{detail?.show.showDate} · Valores y comprobantes privados del CRM</DialogDescription>{detail&&<>
+  <Dialog open={!!detail} onOpenChange={v=>{if(!v&&!busy){setDetail(null);selectedID.current='';openPayment.current='';const url=new URL(location.href);url.searchParams.delete('abono');url.searchParams.delete('evento');history.replaceState(history.state,'',url.pathname+url.search);}}}><DialogContent className="payroll-dialog crm-detail" onEscapeKeyDown={protectCrmContactSuggestions}><div className="crm-share-title crm-show-title crm-event-heading" tabIndex={-1}>
+   <DialogTitle>{detail?.show.title||'Cuenta del show'}</DialogTitle>
+   {detail&&<div className="crm-event-tools" key={detail.show.id}>
+    <ShareRecord kind="evento" id={detail.show.id} name={detail.show.title}/>
+    <CancelEvent show={detail.show} api={featureApi} refresh={load} busy={busy} setBusy={setBusy}/>
+   </div>}
+   <DialogDescription>{detail?.show.showDate} · Valores y comprobantes privados del CRM</DialogDescription>
+  </div>{detail&&<>
    {section==='contacts'&&<DialogClose asChild><button type="button" disabled={busy} className="contact-back">← Volver al empresario</button></DialogClose>}
-   <CancelEvent key={detail.show.id} show={detail.show} api={featureApi} refresh={load} busy={busy} setBusy={setBusy}/>
+   {detail.show.status==='cancelled'&&<p className="badge crm-cancelled-state" role="status">Evento cancelado</p>}
    <div className="crm-tabs" role="tablist" aria-label="Secciones del show">{([['account','Cuenta y abonos'],['profit','Rentabilidad'],['tasks','Preparación']] as const).map(([key,label])=><button key={key} role="tab" aria-selected={detailTab===key} disabled={busy} onClick={()=>setDetailTab(key)}>{label}</button>)}</div>
    <div hidden={detailTab==='account'}><CrmShowWorkspace key={detail.show.id} show={detail.show} mode={detailTab==='tasks'?'tasks':'profit'} api={featureApi} onBusy={setBusy}/></div>
    {detailTab==='account'&&<>

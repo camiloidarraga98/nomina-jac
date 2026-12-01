@@ -1,0 +1,42 @@
+.crm-share-title.crm-event-heading {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  grid-template-areas:"title tools" "date date";
+  align-items:start;
+  gap:6px 12px;
+}
+.crm-event-heading > [data-slot="dialog-title"] { grid-area:title; }
+.crm-event-heading > [data-slot="dialog-description"] { grid-area:date; margin:0; }
+.crm-event-tools { grid-area:tools; display:flex; align-items:center; gap:6px; }
+.crm-event-options { position:relative; }
+.crm-event-options-panel {
+  position:absolute;
+  z-index:5;
+  inset-inline-end:0;
+  top:calc(100% + 5px);
+  min-width:11rem;
+  width:max-content;
+  max-width:min(18rem,calc(100vw - 80px));
+  padding:4px;
+  border:1px solid #d6e3ec;
+  border-radius:12px;
+  background:#fff;
+  box-shadow:0 6px 20px #16384e24;
+}
+.crm-event-options-panel [role="menuitem"] {
+  display:block; width:100%; min-height:44px; padding:8px 12px;
+  text-align:start; color:#a32920; font:inherit;
+  border:0; border-radius:8px; background:transparent; cursor:pointer;
+}
+.crm-event-options-panel [role="menuitem"]:is(:hover,:focus-visible) { background:#fff1ef; }
+.crm-event-options-panel [role="menuitem"]:focus-visible { outline:2px solid #096fab; outline-offset:-2px; }
+.crm-event-options-panel .message { white-space:normal; margin:4px; }
+@media (max-width:520px) {
+  .crm-share-title.crm-event-heading {
+    grid-template-areas:"title title" "date tools";
+    align-items:center;
+    gap:8px;
+    padding-inline-end:0;
+  }
+  .crm-event-heading > [data-slot="dialog-title"] { padding-inline-end:34px; }
+}
