@@ -1,3 +1,4 @@
+/* Revisión 3 de Música. Reinstalar este worker actualiza el reproductor sin conexión en la caché pública. */
 /* Public shells only; explicit private audio stays encrypted in IndexedDB. */
 importScripts('/jac-music-offline.js');
 const MEDIA_SHELL='jac-media-shell-v2',MEDIA_PUBLIC=['/fotografia-offline.html','/jac-media-offline.js','/musica-offline.html','/jac-music-offline.js','/jac-music-offline-shell.js'];

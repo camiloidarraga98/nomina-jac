@@ -26,8 +26,13 @@ final class LaunchTests: XCTestCase {
         let track = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "music.track.")).firstMatch
         XCTAssertTrue(track.waitForExistence(timeout: 15)); track.tap()
         XCTAssertTrue(app.buttons["music.player.toggle"].waitForExistence(timeout: 10))
+        let repeatOne = app.buttons["music.player.repeat-one"]
+        XCTAssertFalse(repeatOne.isSelected)
+        repeatOne.tap()
+        XCTAssertTrue(repeatOne.isSelected)
         XCUIDevice.shared.orientation = .landscapeLeft
         XCTAssertTrue(app.otherElements["phone.music.columns"].waitForExistence(timeout: 10))
+        XCTAssertTrue(repeatOne.isSelected)
         let selectedPlaylist = app.buttons["music.section.tracks"]
         XCTAssertTrue(waitFor(selectedPlaylist, predicate: NSPredicate(format: "hittable == true"), timeout: 10))
         XCTAssertLessThanOrEqual(selectedPlaylist.frame.maxY, app.otherElements["music.player"].frame.minY + 1, "La playlist seleccionada debe quedar por encima del reproductor")

@@ -82,6 +82,7 @@ enum MusicPlaybackDocuments {
 @MainActor final class MusicPlayer: ObservableObject {
     @Published private(set) var current: MusicTrack?
     @Published private(set) var playing = false
+    @Published private(set) var repeatOne = false
     @Published private(set) var preparing = false
     @Published private(set) var elapsed: Double = 0
     @Published private(set) var duration: Double = 0
@@ -98,6 +99,7 @@ enum MusicPlaybackDocuments {
     private var notices: [NSObjectProtocol] = []
     private var localDocument: ExportedDocument?
     private var resumeAfterInterruption = false
+    private var wantsPlayback = false
     #if canImport(MediaPlayer)
     private var remoteTargets: [(MPRemoteCommand,Any)] = []
     #endif
@@ -105,13 +107,16 @@ enum MusicPlaybackDocuments {
         self.client = client
         statusObserver = player.observe(\.timeControlStatus, options:[.initial,.new]) { [weak self] _,_ in Task { @MainActor [weak self] in guard let self else {return};self.playing=self.player.timeControlStatus == .playing;self.preparing=self.player.timeControlStatus == .waitingToPlayAtSpecifiedRate;self.updateNowPlaying() } }
         timeObserver = player.addPeriodicTimeObserver(forInterval:CMTime(seconds:0.5,preferredTimescale:600),queue:.main) { [weak self] time in Task { @MainActor [weak self] in guard let self else {return};self.elapsed=time.seconds.isFinite ? time.seconds:0;let length=self.player.currentItem?.duration.seconds ?? 0;self.duration=length.isFinite ? length:0;self.updateNowPlaying() } }
-        notices.append(NotificationCenter.default.addObserver(forName:.AVPlayerItemDidPlayToEndTime,object:nil,queue:.main) { [weak self] notice in Task { @MainActor [weak self] in guard let self, let item=notice.object as? AVPlayerItem, item === self.player.currentItem else {return};self.next() } })
+        notices.append(NotificationCenter.default.addObserver(forName:.AVPlayerItemDidPlayToEndTime,object:nil,queue:.main) { [weak self] notice in
+            guard let item = notice.object as? AVPlayerItem else { return }
+            Task { @MainActor [weak self] in self?.didFinish(item) }
+        })
         notices.append(NotificationCenter.default.addObserver(forName:Notification.Name("JACVideoPlaybackBegan"),object:nil,queue:.main) { [weak self] _ in Task { @MainActor [weak self] in self?.pause() } })
         #if os(iOS)
         notices.append(NotificationCenter.default.addObserver(forName:AVAudioSession.interruptionNotification,object:nil,queue:.main) { [weak self] notice in
             let type=(notice.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init(rawValue:))
             let options=AVAudioSession.InterruptionOptions(rawValue:notice.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
-            Task { @MainActor [weak self] in guard let self else{return};if type == .began {self.resumeAfterInterruption=self.playing;self.player.pause()} else if type == .ended {let resume=self.resumeAfterInterruption && options.contains(.shouldResume);self.resumeAfterInterruption=false;if resume {self.resume()}} }
+            Task { @MainActor [weak self] in guard let self else{return};if type == .began {self.resumeAfterInterruption=self.wantsPlayback;self.wantsPlayback=false;self.player.pause()} else if type == .ended {let resume=self.resumeAfterInterruption && options.contains(.shouldResume);self.resumeAfterInterruption=false;if resume {self.resume()}} }
         })
         notices.append(NotificationCenter.default.addObserver(forName:AVAudioSession.routeChangeNotification,object:nil,queue:.main) { [weak self] notice in
             let reason=notice.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
@@ -126,7 +131,7 @@ enum MusicPlaybackDocuments {
     }
     private func begin(_ track: MusicTrack) {
         task?.cancel();generation=UUID();let own=generation;player.pause();player.replaceCurrentItem(with:nil);cleanupLocal()
-        current=track;preparing=true;playing=false;elapsed=0;duration=0;error=nil
+        current=track;wantsPlayback=true;preparing=true;playing=false;elapsed=0;duration=0;error=nil
         task=Task { [weak self] in
             guard let self else {return}
             do {
@@ -142,17 +147,34 @@ enum MusicPlaybackDocuments {
                     let failure=item.status == .failed ? item.error?.localizedDescription ?? "No se pudo reproducir el audio.":nil
                     if let failure { Task { @MainActor [weak self] in guard let self,self.generation==own else{return};self.error=failure;self.preparing=false;self.playing=false } }
                 }
-                player.replaceCurrentItem(with:item);player.play();updateNowPlaying()
+                player.replaceCurrentItem(with:item);if wantsPlayback {player.play()};updateNowPlaying()
             } catch {guard generation==own else{return};preparing=false;playing=false;if !(error is CancellationError) {self.error=error.localizedDescription}}
         }
     }
-    func pause() {resumeAfterInterruption=false;player.pause();playing=false;updateNowPlaying()}
+    func toggleRepeatOne() { repeatOne.toggle() }
+    private func didFinish(_ item: AVPlayerItem) {
+        guard item === player.currentItem, wantsPlayback else { return }
+        guard repeatOne else { next(); return }
+        let own = generation
+        player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
+            Task { @MainActor [weak self] in
+                guard let self, finished, self.generation == own, self.wantsPlayback else { return }
+                self.elapsed = 0
+                self.player.play()
+                self.updateNowPlaying()
+            }
+        }
+    }
+    func pause() {wantsPlayback=false;resumeAfterInterruption=false;player.pause();playing=false;updateNowPlaying()}
     func resume() {
         guard current != nil else {return}
         #if os(iOS)
         do {try AVAudioSession.sharedInstance().setCategory(.playback,mode:.default);try AVAudioSession.sharedInstance().setActive(true)} catch {self.error=error.localizedDescription;return}
         #endif
-        player.play()
+        if let item=player.currentItem, item.duration.seconds > 0, item.currentTime() >= item.duration {
+            player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
+        }
+        wantsPlayback=true;player.play()
     }
     func toggle() {playing ? pause():resume()}
     func seek(_ seconds: Double) {guard seconds.isFinite else{return};player.seek(to:CMTime(seconds:max(0,min(seconds,duration)),preferredTimescale:600));elapsed=seconds;updateNowPlaying()}
@@ -166,7 +188,7 @@ enum MusicPlaybackDocuments {
     func stop() {
         task?.cancel();task=nil;generation=UUID();player.pause();player.replaceCurrentItem(with:nil);itemObserver=nil;cleanupLocal()
         client.endMusicPlayback()
-        current=nil;queue=[];playing=false;preparing=false;elapsed=0;duration=0;resumeAfterInterruption=false
+        current=nil;queue=[];playing=false;preparing=false;elapsed=0;duration=0;resumeAfterInterruption=false;wantsPlayback=false;repeatOne=false
         #if canImport(MediaPlayer)
         MPNowPlayingInfoCenter.default().nowPlayingInfo=nil
         #endif
@@ -215,6 +237,22 @@ struct MusicMiniPlayer: View {
             #endif
         }
     }
+    private func repeatControl(activeColor: Color, inactiveColor: Color) -> some View {
+        Button { player.toggleRepeatOne() } label: {
+            Image(systemName: "repeat.1")
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(player.repeatOne ? activeColor : inactiveColor)
+                .frame(width: 36, height: 32)
+                .background(player.repeatOne ? activeColor.opacity(0.18) : Color.clear, in: RoundedRectangle(cornerRadius: 9))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Repetir pista")
+        .accessibilityValue(player.repeatOne ? "Activado" : "Desactivado")
+        .accessibilityAddTraits(player.repeatOne ? .isSelected : [])
+        .accessibilityIdentifier("music.player.repeat-one")
+        .help(player.repeatOne ? "Desactivar repetición" : "Repetir pista")
+    }
     #if os(iOS)
     private func mobilePlayer(_ track: MusicTrack) -> some View {
         VStack(spacing:0) {
@@ -236,6 +274,7 @@ struct MusicMiniPlayer: View {
                     Button {player.toggle()} label:{Image(systemName:player.playing ? "pause.fill":"play.fill").font(.system(size:20,weight:.medium)).frame(width:44,height:44)}
                         .accessibilityLabel(player.playing ? "Pausar música":"Reproducir música").accessibilityIdentifier("music.player.toggle")
                     Button {player.next()} label:{Image(systemName:"forward.end.fill").font(.system(size:19,weight:.medium)).frame(width:44,height:44)}.accessibilityLabel("Siguiente audio")
+                    repeatControl(activeColor: JACTheme.highlight, inactiveColor: .white)
                 }.buttonStyle(.plain)
                 if let error=player.error {Text(error).font(.caption).foregroundStyle(Color(red:1,green:0.79,blue:0.73)).fixedSize(horizontal:false,vertical:true)}
             }.padding(.horizontal,12).padding(.vertical,10)
@@ -275,6 +314,7 @@ struct MusicMiniPlayer: View {
                             Button {player.toggle()} label:{Image(systemName:player.playing ? "pause.fill":"play.fill").font(.title).frame(width:68,height:68).foregroundStyle(.white).background(JACTheme.primary,in:Circle())}.accessibilityLabel(player.playing ? "Pausar música":"Reproducir música")
                             Button {player.next()} label:{Image(systemName:"forward.end.fill").font(.title2).frame(width:48,height:48)}.accessibilityLabel("Siguiente audio")
                         }.buttonStyle(.plain)
+                        repeatControl(activeColor: JACTheme.action, inactiveColor: .secondary).buttonStyle(.plain)
                         if player.preparing {ProgressView("Preparando audio…")}
                         if let error=player.error {InlineError(message:error)}
                         Button {player.stop();expanded=false} label:{Label("Cerrar reproductor",systemImage:"xmark.circle").frame(minHeight:44)}.foregroundStyle(.secondary)
@@ -304,6 +344,7 @@ struct MusicMiniPlayer: View {
                 Button {player.previous()} label:{Image(systemName:"backward.end.fill")}.accessibilityLabel("Audio anterior")
                 Button {player.toggle()} label:{Image(systemName:player.playing ? "pause.fill":"play.fill").font(.title3).frame(width:36,height:36)}.accessibilityLabel(player.playing ? "Pausar música":"Reproducir música").accessibilityIdentifier("music.player.toggle")
                 Button {player.next()} label:{Image(systemName:"forward.end.fill")}.accessibilityLabel("Siguiente audio")
+                repeatControl(activeColor: JACTheme.action, inactiveColor: .secondary)
                 Button {player.stop()} label:{Image(systemName:"xmark").foregroundStyle(.secondary).frame(width:30,height:36)}.accessibilityLabel("Cerrar reproductor")
             }.buttonStyle(.plain)
             timeline

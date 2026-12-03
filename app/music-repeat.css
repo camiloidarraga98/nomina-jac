@@ -1,0 +1,11 @@
+.music-player .music-repeat[aria-pressed="true"] {
+ background: #075584;
+ color: white;
+}
+@media (max-width: 600px) {
+ .music-player { row-gap: 0; }
+ .music-now-playing { padding-right: 0; }
+ .music-now-playing > div { min-width: 0; }
+ .music-player-controls > div { position: static; gap: 12px; }
+ .music-player-controls label { margin-top: 0; }
+}

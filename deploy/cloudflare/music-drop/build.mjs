@@ -1,7 +1,7 @@
 import {build,transform} from 'esbuild';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
-import {gzipSync} from 'node:zlib';
+import {gunzipSync,gzipSync} from 'node:zlib';
 
 const [output,previous,live]=process.argv.slice(2);
 if(!live||!/^jac-[\w-]+\.mjs$/.test(previous))throw Error('Indica el directorio de salida, la entrada activa y sus módulos.');
@@ -12,7 +12,10 @@ for(const asset of [framework,dialog,button]){
 }
 const mapName='jac-benefits-entry.mjs';
 const html=await readFile(join(live,mapName),'utf8');
-const oldView='/assets/jac-vista-music-panel-v3.js',newView='/assets/jac-vista-music-panel-v4.js';
+const entryName='jac-music-drop-entry.mjs',packageName='jac-music-client.gz';
+const upgrading=previous===entryName;
+const oldView=upgrading?'/assets/jac-vista-music-panel-v4.js':'/assets/jac-vista-music-panel-v3.js';
+const newView='/assets/jac-vista-music-panel-v5.js';
 if(html.split(oldView).length!==2)throw Error('Revisa la ruta vigente de Música.');
 
 // Use the same React instance, dialog, button and class merger as the deployed shell.
@@ -23,7 +26,7 @@ const shared={
  '@/lib/utils':`export {n as cn} from "${button}";`,
  '@/components/ui/dialog':`export {t as Dialog,n as DialogContent,i as DialogTitle,r as DialogDescription} from "${dialog}";`,
 };
-const cssPath='/assets/jac-musica-arrastrar-v1.css';
+const oldStyles='/assets/jac-musica-arrastrar-v1.css',cssPath='/assets/jac-musica-reproductor-v2.css';
 const client=await build({
  entryPoints:['app/music-panel.tsx'],bundle:true,write:false,format:'esm',platform:'browser',minify:true,
  jsx:'automatic',target:'es2022',charset:'utf8',external:[framework,dialog,button],loader:{'.css':'empty'},
@@ -33,11 +36,26 @@ const client=await build({
   b.onLoad({filter:/.*/,namespace:'ui'},a=>({contents:shared[a.path]}));
  }}],
 });
-const css=await transform(await readFile('app/music-drop.css','utf8'),{loader:'css',minify:true});
+const dropCSS=(await transform(await readFile('app/music-drop.css','utf8'),{loader:'css',minify:true})).code;
+const repeatCSS=(await transform(await readFile('app/music-repeat.css','utf8'),{loader:'css',minify:true})).code;
+let parent=previous;
+const assets={};
+if(upgrading){
+ // Keep the immutable URLs and byte content used by already open tabs.
+ const activeEntry=await readFile(join(live,entryName),'utf8');
+ parent=activeEntry.match(/^import application from '\.\/(jac-[\w-]+\.mjs)';/m)?.[1];
+ if(!parent||!activeEntry.includes(JSON.stringify(oldView))||!activeEntry.includes(JSON.stringify(dropCSS)))throw Error('Revisa la versión activa del reproductor.');
+ assets[oldView]=gunzipSync(await readFile(join(live,packageName))).toString('utf8');
+ assets[oldStyles]=dropCSS;
+}
+assets[newView]=client.outputFiles[0].text;
+assets[cssPath]=dropCSS+repeatCSS;
+for(const path of ['/musica-offline.html','/jac-music-offline-shell.js'])assets[path]=await readFile('public'+path,'utf8');
+const revision=(await readFile('public/jac-push-sw.js','utf8')).split('\n')[0];
+if(!revision.startsWith('/* Revisión 3 de Música.'))throw Error('Revisa la revisión pública del reproductor sin conexión.');
 const entry=await readFile(new URL('./entry.mjs',import.meta.url),'utf8');
 await mkdir(output,{recursive:true});
 await writeFile(join(output,mapName),html.replace(oldView,newView));
-await writeFile(join(output,'jac-music-client.gz'),gzipSync(client.outputFiles[0].contents,{level:9}));
-await writeFile(join(output,'jac-music-drop-entry.mjs'),entry.replaceAll('__PREVIOUS__',previous)
- .replace('MUSIC_CLIENT_PATH',JSON.stringify(newView)).replace('MUSIC_STYLE_PATH',JSON.stringify(cssPath))
- .replace('MUSIC_STYLES',JSON.stringify(css.code)));
+await writeFile(join(output,packageName),gzipSync(JSON.stringify(assets),{level:9}));
+await writeFile(join(output,entryName),entry.replaceAll('__PREVIOUS__',parent)
+ .replace('MUSIC_ASSET_PATHS',JSON.stringify(Object.keys(assets))).replace('MUSIC_OFFLINE_REVISION',JSON.stringify(revision)));
