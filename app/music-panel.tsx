@@ -1,5 +1,5 @@
 'use client';
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useEffectEvent,useRef,useState} from 'react';
 import {ArrowLeft,ArrowDownToLine,Check,ChevronRight,CircleAlert,Flame,Headphones,LoaderCircle,Mic2,Music2,Pause,Play,Search,SkipBack,SkipForward,SlidersHorizontal,Trash2,Upload,X} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
@@ -7,12 +7,17 @@ import {Dialog,DialogContent,DialogDescription,DialogTitle} from '@/components/u
 import {musicSections,musicSearch,musicOrder,type MusicLibrary,type MusicTrack,type MusicSection,audioType,MUSIC_CHUNK} from '@/lib/music-core';
 import {musicOffline,clearMusicOffline} from '@/lib/music-offline';
 import './music.css';
+import './music-drop.css';
 const icons={flame:Flame,mic:Mic2,headphones:Headphones,sliders:SlidersHorizontal};
 const time=(n:number)=>Number.isFinite(n)?`${Math.floor(n/60)}:${String(Math.floor(n%60)).padStart(2,'0')}`:'0:00';
 type MusicPlan={offset:number;ready:boolean;chunkSize:number};
 async function json<T=Record<string,unknown>>(path:string,init?:RequestInit):Promise<T>{const r=await fetch(path,{...init,credentials:'same-origin',cache:'no-store'});if([401,403].includes(r.status))await clearMusicOffline().catch(()=>{});const b=await r.json() as {error?:string};if(!r.ok)throw Object.assign(new Error(b.error||'No se pudo completar la operación.'),{status:r.status});return b as T;}
 const command=(body:unknown,signal?:AbortSignal)=>json<MusicPlan>('/api/music/upload',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal});
 type ImportFile={id:string;file:File;state:'pending'|'uploading'|'confirming'|'complete'|'error';loaded:number;message?:string};
+function importFile(file:File):ImportFile {
+ audioType(file.name);
+ return {id:crypto.randomUUID(),file,state:'pending',loaded:0};
+}
 const bytes=(n:number)=>n<1024*1024?`${(n/1024).toLocaleString('es-CO',{maximumFractionDigits:0})} KB`:`${(n/1024/1024).toLocaleString('es-CO',{maximumFractionDigits:1})} MB`;
 const filePercent=(item:ImportFile)=>item.state==='complete'?100:Math.min(99,Math.floor(item.loaded/Math.max(1,item.file.size)*100));
 // XHR exposes bytes sent within each block; fetch only reports the final response.
@@ -39,6 +44,8 @@ function sendBlock(id:string,offset:number,body:Blob,signal:AbortSignal,onProgre
 export default function MusicPanel({active}:{active:boolean}){
  const [library,setLibrary]=useState<MusicLibrary|null>(null),[section,setSection]=useState<MusicSection|null>(null),[search,setSearch]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState(''),[saved,setSaved]=useState<Set<string>>(new Set()),[offline,setOffline]=useState(false),[loading,setLoading]=useState(true),[imports,setImports]=useState<ImportFile[]>([]),[destination,setDestination]=useState<MusicSection>('warmup'),[uploading,setUploading]=useState(false),[uploadMessage,setUploadMessage]=useState(''),[progress,setProgress]=useState(''),[downloading,setDownloading]=useState(false),[deleting,setDeleting]=useState<MusicTrack|null>(null),[current,setCurrent]=useState<MusicTrack|null>(null),[playing,setPlaying]=useState(false),[elapsed,setElapsed]=useState(0),[duration,setDuration]=useState(0);
  const loadGeneration=useRef(0),audio=useRef<HTMLAudioElement>(null),queue=useRef<MusicTrack[]>([]),position=useRef(-1),generation=useRef(0),downloadAbort=useRef<AbortController|null>(null),uploadAbort=useRef<AbortController|null>(null),input=useRef<HTMLInputElement>(null),startRef=useRef<(track:MusicTrack)=>Promise<void>>(async()=>{}),importSection=useRef<MusicSection|null>(null);
+ const uploadQueue=useRef<ImportFile[]|null>(null);
+ const [dropSection,setDropSection]=useState<MusicSection|null>(null),[skippedFiles,setSkippedFiles]=useState('');
  const stop=()=>{generation.current++;audio.current?.pause();audio.current?.removeAttribute('src');audio.current?.load();queue.current=[];position.current=-1;setCurrent(null);setPlaying(false);if('mediaSession'in navigator){navigator.mediaSession.metadata=null;navigator.mediaSession.playbackState='none';}};
  async function load(){const own=++loadGeneration.current;setError('');try{const data=await json<MusicLibrary>('/api/music');if(own!==loadGeneration.current)return;setLibrary(data);setOffline(false);try{const cache=await musicOffline();if(own!==loadGeneration.current)return;await cache.connect(data);}catch{if(own===loadGeneration.current)setNotice('Puedes escuchar en línea. Este navegador no pudo preparar el almacenamiento sin conexión.');}}catch(e){if(own!==loadGeneration.current)return;if(e instanceof TypeError){try{const cache=await musicOffline(),tracks=await cache.catalog();if(own!==loadGeneration.current)return;setLibrary({tracks,canUpload:false,canDelete:false,scope:'',key:''});setOffline(true);}catch{setError('Conéctate a internet para abrir Música. No se pudo leer una copia local.');}}else{setError(e instanceof Error?e.message:'No se pudo cargar Música.');}}finally{if(own===loadGeneration.current)setLoading(false);}}
  useEffect(()=>{let live=true;const revoked=()=>{loadGeneration.current++;stop();downloadAbort.current?.abort();uploadAbort.current?.abort();setLibrary(null);setSaved(new Set());setError('Tu sesión o tus permisos cambiaron. Vuelve a iniciar sesión.');};const storage=(e:StorageEvent)=>{if(e.key==='jac.music.revoked')revoked();};const update=()=>{void musicOffline().then(c=>c.saved()).then(items=>{if(live)setSaved(new Set(items.map(i=>i.id+':'+i.revision)));}).catch(()=>{});};update();window.addEventListener('jac-music-offline-changed',update);window.addEventListener('jac-music-stop',revoked);window.addEventListener('storage',storage);window.addEventListener('online',load);void load();void navigator.serviceWorker?.register('/jac-push-sw.js',{scope:'/',updateViaCache:'none'}).catch(()=>{});return()=>{live=false;loadGeneration.current++;generation.current++;downloadAbort.current?.abort();uploadAbort.current?.abort();audio.current?.pause();window.removeEventListener('jac-music-offline-changed',update);window.removeEventListener('jac-music-stop',revoked);window.removeEventListener('storage',storage);window.removeEventListener('online',load);};},[]);
@@ -52,16 +59,16 @@ export default function MusicPanel({active}:{active:boolean}){
  function choose(id:MusicSection|null){setSection(id);setSearch('');setNotice('');}
  function pick(files:FileList|File[]){
   if(uploadAbort.current)return;
-  try{const values=Array.from(files);for(const f of values)audioType(f.name);setImports(values.map(file=>({id:crypto.randomUUID(),file,state:'pending',loaded:0})));setDestination(section||'warmup');importSection.current=null;setError('');setUploadMessage('');setNotice('');}catch(e){setError((e as Error).message);}
+  try{setImports(Array.from(files,importFile));setDestination(section||'warmup');importSection.current=null;setError('');setUploadMessage('');setSkippedFiles('');setNotice('');}catch(e){setError((e as Error).message);}
  }
- function closeImports(){if(uploadAbort.current)return;setImports([]);importSection.current=null;setUploadMessage('');}
+ function closeImports(){if(uploadAbort.current)return;setImports([]);importSection.current=null;setUploadMessage('');setSkippedFiles('');}
  function updateImport(id:string,change:Partial<ImportFile>){setImports(old=>old.map(item=>item.id===id?{...item,...change}:item));}
- async function upload(){
-  const selected=imports.filter(item=>item.state!=='complete');
+ async function upload(batch:ImportFile[],target:MusicSection){
+  const selected=batch.filter(item=>item.state!=='complete');
   if(!selected.length||uploadAbort.current)return;
   setUploading(true);setUploadMessage('');
   const controller=new AbortController();uploadAbort.current=controller;
-  const target=importSection.current||destination;importSection.current=target;
+  importSection.current=target;uploadQueue.current=selected;
   setImports(old=>old.map(item=>item.state==='complete'?item:{...item,state:'pending',message:undefined}));
   let done=0,failures=0;
   try{
@@ -85,10 +92,61 @@ export default function MusicPanel({active}:{active:boolean}){
      if(![400,413,415,422].includes(failure.status||0))break;
     }
    }
-   if(done&&!controller.signal.aborted){setNotice(`${done} ${done===1?'audio subido':'audios subidos'} a ${musicSections.find(s=>s.id===target)?.title}.`);await load();}
+   if(done&&!controller.signal.aborted){setNotice(`${done} ${done===1?'audio subido':'audios subidos'} a ${musicSections.find(s=>s.id===target)?.title}.`);void load();}
    if(failures)setUploadMessage(`Se subieron ${done} de ${selected.length} audios en este intento. Quedan ${selected.length-done} pendientes; puedes reintentarlos o quitarlos de la lista.`);
-  }finally{uploadAbort.current=null;setUploading(false);}
+  }finally{uploadQueue.current=null;uploadAbort.current=null;setUploading(false);}
  }
+ const handleFileDrag=useEffectEvent((event:DragEvent)=>{
+  const data=event.dataTransfer;
+  if(!data||!(data.files.length||Array.from(data.types).includes('Files')||Array.from(data.items).some(item=>item.kind==='file')))return;
+  if(!section&&!(event.target instanceof Element&&event.target.closest('.music-workspace')))return;
+  event.preventDefault();
+  const dialog=document.querySelector('dialog[open], [role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]');
+  const canAddToBatch=section&&importSection.current===section&&
+   (uploadQueue.current!==null||imports.every(item=>item.state==='complete'));
+  const allowed=library?.canUpload&&!offline&&navigator.onLine&&
+   (!dialog||(dialog.classList.contains('music-upload-dialog')&&canAddToBatch));
+  data.dropEffect=allowed?'copy':'none';
+  if(event.type!=='drop'){setDropSection(allowed?section:null);return;}
+  setDropSection(null);
+  if(!allowed||!data.files.length)return;
+  if(!section){pick(data.files);return;}
+  const batch:ImportFile[]=[],skipped:string[]=[];
+  for(const file of Array.from(data.files)){
+   try{batch.push(importFile(file));}catch{skipped.push(file.name);}
+  }
+  const warning=skipped.length?'Formato no admitido ('+skipped.join(', ')+'). Usa MP3, M4A, AAC o WAV.':'';
+  setSkippedFiles(warning);
+  if(!batch.length){setError(warning);return;}
+  setError('');setNotice('');
+  if(uploadQueue.current){
+   uploadQueue.current.push(...batch);
+   setImports(old=>[...old,...batch]);
+   return;
+  }
+  setImports(batch);setDestination(section);
+  void upload(batch,section);
+ });
+ useEffect(()=>{
+  if(!active)return;
+  const reset=()=>setDropSection(null);
+  const leave=(event:DragEvent)=>{if(!event.relatedTarget)reset();};
+  window.addEventListener('dragenter',handleFileDrag,true);
+  window.addEventListener('dragover',handleFileDrag,true);
+  window.addEventListener('drop',handleFileDrag,true);
+  window.addEventListener('dragleave',leave,true);
+  window.addEventListener('dragend',reset,true);
+  window.addEventListener('blur',reset);
+  return ()=>{
+   window.removeEventListener('dragenter',handleFileDrag,true);
+   window.removeEventListener('dragover',handleFileDrag,true);
+   window.removeEventListener('drop',handleFileDrag,true);
+   window.removeEventListener('dragleave',leave,true);
+   window.removeEventListener('dragend',reset,true);
+   window.removeEventListener('blur',reset);
+   reset();
+  };
+ },[active]);
  const totalBytes=imports.reduce((n,item)=>n+item.file.size,0);
  const sentBytes=imports.reduce((n,item)=>n+item.loaded,0);
  const completed=imports.filter(item=>item.state==='complete').length;
@@ -97,7 +155,8 @@ export default function MusicPanel({active}:{active:boolean}){
  const activeImport=imports.find(item=>item.state==='uploading'||item.state==='confirming');
  async function download(items:MusicTrack[]){if(downloading)return;setDownloading(true);setError('');downloadAbort.current=new AbortController();try{const cache=await musicOffline();for(let n=0;n<items.length;n++){setProgress(`Guardando ${n+1}/${items.length} · ${items[n].title}`);await cache.download(items[n],p=>setProgress(`Guardando ${n+1}/${items.length} · ${Math.round(p*100)}%`),downloadAbort.current.signal);}void navigator.storage?.persist?.();setNotice(items.length===1?'Audio disponible sin conexión.':'Sección disponible sin conexión.');}catch(e){if((e as Error).name!=='AbortError')setError((e as Error).message);}finally{downloadAbort.current=null;setDownloading(false);setProgress('');}}
  return <><audio ref={audio} onPlay={()=>{setPlaying(true);if('mediaSession'in navigator)navigator.mediaSession.playbackState='playing';}} onPause={()=>{setPlaying(false);if('mediaSession'in navigator)navigator.mediaSession.playbackState='paused';}} onTimeUpdate={()=>{const a=audio.current;if(a){setElapsed(a.currentTime);setDuration(Number.isFinite(a.duration)?a.duration:0);if('mediaSession'in navigator&&Number.isFinite(a.duration)&&a.duration>0)try{navigator.mediaSession.setPositionState({duration:a.duration,position:Math.min(a.currentTime,a.duration),playbackRate:a.playbackRate});}catch{}}}} onEnded={next} onError={()=>{setPlaying(false);setError('No se pudo reproducir este audio. Revisa la conexión o vuelve a descargarlo.');}} preload="metadata"/>
- <section className="music-workspace" hidden={!active} onDragOver={e=>{if(library?.canUpload)e.preventDefault();}} onDrop={e=>{if(library?.canUpload){e.preventDefault();pick(e.dataTransfer.files);}}}>
+ <section className="music-workspace" hidden={!active}>
+ {dropSection&&dropSection===section&&<div className="music-drop-target" role="status"><span><Upload size={20}/>Suelta para subir a {musicSections.find(s=>s.id===section)?.title}</span></div>}
  <div className="music-toolbar">{section&&<Button variant="ghost" onClick={()=>choose(null)}><ArrowLeft/>Música</Button>}<label className="music-search"><Search size={19}/><Input type="search" aria-label={section?'Buscar en '+musicSections.find(s=>s.id===section)?.title:'Buscar en toda Música'} placeholder={section?'Buscar en esta sección…':'Buscar en toda Música…'} value={search} onChange={e=>setSearch(e.target.value)}/></label>{library?.canUpload&&<Button onClick={()=>input.current?.click()}><Upload/>Subir audios</Button>}<input hidden ref={input} type="file" multiple accept=".mp3,.m4a,.aac,.wav,audio/mpeg,audio/mp4,audio/aac,audio/wav" onChange={e=>{if(e.target.files)pick(e.target.files);e.target.value='';}}/></div>
  {error&&<p className="message error" role="alert">{error}</p>}{notice&&<p className="message success" role="status">{notice}</p>}{progress&&<div className="music-progress" role="status">{progress}{downloading&&<Button variant="ghost" onClick={()=>downloadAbort.current?.abort()}>Cancelar</Button>}</div>}{offline&&<p className="music-hint">Sin conexión · Puedes escuchar los audios descargados.</p>}
  {!section&&!search&&<div className="music-sections">{musicSections.map(s=>{const Icon=icons[s.icon],items=library?.tracks.filter(t=>t.section===s.id)||[];return <button key={s.id} className="music-section" onClick={()=>choose(s.id)}><span className={'music-section-art '+s.id}><Icon size={27}/></span><span className="music-section-description"><strong>{s.title}</strong><small>{s.description}</small><small>{items.length} audios</small></span><ChevronRight/></button>;})}</div>}
@@ -108,6 +167,7 @@ export default function MusicPanel({active}:{active:boolean}){
  <Dialog open={!!imports.length} onOpenChange={open=>{if(!open)closeImports();}}>
   <DialogContent aria-describedby={undefined} className="music-upload-dialog" showCloseButton={!uploading}>
    <header className="music-upload-heading"><span className="music-upload-art"><Upload size={24}/></span><div><DialogTitle>Subir audios</DialogTitle></div></header>
+   {skippedFiles&&<p className="music-import-error" role="alert">{skippedFiles}</p>}
    <label className="music-destination">Guardar en<select aria-label="Sección de destino" value={destination} disabled={uploading||importSection.current!==null} onChange={e=>setDestination(e.target.value as MusicSection)}>{musicSections.map(s=><option key={s.id} value={s.id}>{s.title}</option>)}</select></label>
    <div className={'music-upload-overview '+(!pending?'is-complete':'')}>
     <div className="music-upload-total"><div><strong>{!pending?'Subida completada':uploading?'Subiendo tu música':hasUploadErrors?'Hay audios pendientes':'Listo para subir'}</strong><small>{imports.length} {imports.length===1?'audio':'audios'} · {bytes(totalBytes)}</small></div><span>{overallPercent}%</span></div>
@@ -122,7 +182,7 @@ export default function MusicPanel({active}:{active:boolean}){
     {item.state!=='complete'&&<button type="button" disabled={uploading} aria-label={'Quitar '+item.file.name+' del lote'} onClick={()=>{setImports(old=>old.filter(f=>f.id!==item.id));setUploadMessage('');if(imports.length===1)importSection.current=null;}}><X size={17}/></button>}
    </li>)}</ul>
    {uploadMessage&&<p className="music-upload-alert" role="alert">{uploadMessage}</p>}
-   <footer className="music-upload-footer"><p>{uploading?'Mantén esta pestaña abierta hasta terminar.':'Puedes seguir escuchando música mientras subes tus audios.'}</p><div>{!uploading&&<Button variant={pending?'outline':'default'} onClick={closeImports}>{pending?'Cerrar':'Listo'}</Button>}{pending>0&&<Button disabled={uploading} onClick={upload}>{uploading?<><LoaderCircle className="music-upload-spinner" size={18}/>Subiendo…</>:hasUploadErrors?'Reintentar pendientes':<><Upload size={18}/>Subir audios</>}</Button>}</div></footer>
+   <footer className="music-upload-footer"><p>{uploading?'Mantén esta pestaña abierta hasta terminar.':'Puedes seguir escuchando música mientras subes tus audios.'}</p><div>{!uploading&&<Button variant={pending?'outline':'default'} onClick={closeImports}>{pending?'Cerrar':'Listo'}</Button>}{pending>0&&<Button disabled={uploading} onClick={()=>void upload(imports,importSection.current||destination)}>{uploading?<><LoaderCircle className="music-upload-spinner" size={18}/>Subiendo…</>:hasUploadErrors?'Reintentar pendientes':<><Upload size={18}/>Subir audios</>}</Button>}</div></footer>
   </DialogContent>
  </Dialog>
  <Dialog open={!!deleting} onOpenChange={open=>{if(!open)setDeleting(null);}}><DialogContent className="payroll-dialog"><DialogTitle>Eliminar audio</DialogTitle><DialogDescription>Se eliminará «{deleting?.title}» de Música y dejará de estar disponible para el equipo.</DialogDescription><Button className="danger" onClick={async()=>{if(!deleting)return;try{await json('/api/music',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'delete',id:deleting.id,revision:deleting.revision})});if(current?.id===deleting.id)stop();await(await musicOffline()).remove(deleting.id);setDeleting(null);await load();}catch(e){setError((e as Error).message);setDeleting(null);}}}>Eliminar audio</Button></DialogContent></Dialog>

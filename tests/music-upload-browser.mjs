@@ -8,21 +8,22 @@ import {audioFixtures} from './music-audio-fixtures.mjs';
 const {chromium}=await import(process.env.JAC_PLAYWRIGHT_MODULE||'playwright');
 const fixtures=await audioFixtures(),directory=resolve('work/local/music-upload-browser');await mkdir(directory,{recursive:true});
 const core=await build({stdin:{contents:"export * from './lib/music-core';",resolveDir:process.cwd()},bundle:true,format:'esm',platform:'node',write:false});const audio=await import('data:text/javascript;base64,'+Buffer.from(core.outputFiles[0].contents).toString('base64'));
-await writeFile(directory+'/entry.tsx',"import {createRoot} from 'react-dom/client';import MusicPanel from '../../../app/music-panel';createRoot(document.getElementById('app')!).render(<MusicPanel active/>);");
+await writeFile(directory+'/entry.tsx',"import {createRoot} from 'react-dom/client';import MusicPanel from '../../../app/music-panel';createRoot(document.getElementById('app')!).render(<MusicPanel active={!location.search.includes('inactive')}/>);");
 await build({entryPoints:[directory+'/entry.tsx'],outdir:directory+'/bundle',bundle:true,format:'esm',platform:'browser',jsx:'automatic',define:{'process.env.NODE_ENV':'"development"'}});
 const assets=await readdir('dist/client/assets'),globalCSS=assets.find(name=>/^index-.*\.css$/.test(name));assert(globalCSS,'Run npm run build before browser QA');
 const gate=()=>{let release;const promise=new Promise(done=>{release=done;});return {promise,release};};
-const transferGate=gate(),confirmationGate=gate();
-const records=new Map(),starts=[],parts=[],completions=[];let lostReceipt=true;
+const transferGate=gate(),confirmationGate=gate(),dropGate=gate();
+const records=new Map(),starts=[],parts=[],completions=[];let lostReceipt=true,canUpload=true;
 const server=createServer(async(req,res)=>{try{
  const url=new URL(req.url,'http://localhost'),json=(body,status=200)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(body));};
- if(url.pathname==='/api/music')return json({tracks:[...records.values()].filter(r=>r.ready).map(r=>({id:r.id,section:r.section,title:r.filename.replace(/\.[^.]+$/,''),filename:audio.musicFilename(r.filename,r.mimeType),mimeType:r.mimeType,size:r.size,revision:r.id,createdAt:'2026-10-19'})),canUpload:true,canDelete:true,scope:'s'.repeat(43),key:Buffer.alloc(32,18).toString('base64url')});
+ if(url.pathname==='/api/music')return json({tracks:[...records.values()].filter(r=>r.ready).map(r=>({id:r.id,section:r.section,title:r.filename.replace(/\.[^.]+$/,''),filename:audio.musicFilename(r.filename,r.mimeType),mimeType:r.mimeType,size:r.size,revision:r.id,createdAt:'2026-10-19'})),canUpload,canDelete:true,scope:'s'.repeat(43),key:Buffer.alloc(32,18).toString('base64url')});
  if(url.pathname==='/api/music/upload'){
   const chunks=[];for await(const b of req)chunks.push(b);const bytes=Buffer.concat(chunks);
   if(req.method==='PUT'){
    const r=records.get(url.searchParams.get('id'));assert(r);parts.push(r.filename);assert.equal(Number(url.searchParams.get('offset')),r.offset);
    if(r.filename==='Permiso revocado.mp3')return json({error:'Tu cuenta ya no puede subir audios.'},403);
    if(r.filename==='Ensayo largo.wav'&&r.offset===0)await transferGate.promise;
+   if(r.filename==='Primera maqueta.wav')await dropGate.promise;
    const detected=r.offset?r.mimeType:audio.detectedAudioMime(bytes,r.size);if(!detected)return json({error:'No pudimos reconocer el audio de «'+r.filename+'».'},415);
    r.mimeType=detected;r.offset+=bytes.length;return json({...r,chunkSize:8*1024*1024});
   }
@@ -44,6 +45,16 @@ const server=createServer(async(req,res)=>{try{
  }catch(error){res.writeHead(500);res.end(error.message);}});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;
 const browser=await chromium.launch({headless:true,executablePath:process.env.JAC_CHROMIUM_EXECUTABLE||'/usr/bin/chromium',args:['--no-sandbox']});
+async function drag(page,type,names,selector='body'){
+ return page.evaluate(({type,names,selector,base64})=>{
+  const data=new DataTransfer();
+  for(const name of names)data.items.add(new File([Uint8Array.from(atob(base64),c=>c.charCodeAt(0))],name));
+  if(!names.length)data.setData('text/plain','texto seleccionado');
+  const event=new DragEvent(type,{dataTransfer:data,bubbles:true,cancelable:true});
+  document.querySelector(selector).dispatchEvent(event);
+  return {handled:event.defaultPrevented,effect:data.dropEffect};
+ },{type,names,selector,base64:fixtures.wav.toString('base64')});
+}
 try{
  const page=await browser.newPage({viewport:{width:1360,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(base);await page.getByRole('button',{name:'Subir audios',exact:true}).waitFor();
  const input=page.locator('input[type=file]'),dialog=page.getByRole('dialog');
@@ -70,5 +81,32 @@ try{
  await dialog.getByRole('button',{name:'Listo',exact:true}).waitFor();assert.equal(await dialog.getByRole('progressbar').getAttribute('aria-valuenow'),'100');assert.equal(await dialog.locator('li[data-state=complete]').count(),3);assert.equal(completions.length,7);await page.screenshot({path:directory+'/upload-mobile-complete.png'});await dialog.getByRole('button',{name:'Listo',exact:true}).click();
  await page.setViewportSize({width:1360,height:1000});
  await input.setInputFiles([{name:'Permiso revocado.mp3',mimeType:'audio/mpeg',buffer:fixtures.mp3},{name:'No intentar.wav',mimeType:'audio/wav',buffer:fixtures.wav}]);await dialog.getByRole('button',{name:'Subir audios',exact:true}).click();await dialog.getByRole('button',{name:'Reintentar pendientes'}).waitFor();assert.equal(starts.includes('No intentar.wav'),false,'Authorization failures stop the whole batch');assert.equal(completions.length,7);assert.deepEqual(errors,[]);
- console.log(JSON.stringify({passed:true,checks:['valid MP3 and RF64 after rejected file','actual content MIME','filename-specific errors','pending-only retries','remove invalid item','lost completion receipt recovery without duplicates','stop on service failure','stop on revoked authorization','real XHR progress before block acknowledgment','byte-weighted overall progress','100% requires final confirmation','completed rows retained','responsive desktop/mobile dialog','active batch cannot be dismissed']}));
-}finally{transferGate.release();confirmationGate.release();await browser.close();await new Promise(r=>server.close(r));}
+ await page.reload();await page.getByRole('button',{name:/Maquetas/}).click();
+ assert.equal((await drag(page,'drop',[])).handled,false);
+ await drag(page,'dragover',['Primera maqueta.wav']);
+ await page.getByText('Suelta para subir a Maquetas').waitFor();
+ await drag(page,'drop',['Primera maqueta.wav','Otra maqueta.wav','Notas.txt']);
+ await dialog.locator('li[data-state=uploading]').waitFor();
+ assert.match(await dialog.getByRole('alert').textContent(),/Notas.txt/);
+ assert.equal(await dialog.getByLabel('Sección de destino').inputValue(),'demos');
+ await drag(page,'drop',['Última maqueta.wav'],'[role=dialog]');
+ assert.equal(await dialog.locator('.music-imports li').count(),3);
+ dropGate.release();await dialog.getByRole('button',{name:'Listo'}).waitFor();
+ const dropped=['Primera maqueta.wav','Otra maqueta.wav','Última maqueta.wav'];
+ assert.deepEqual(starts.filter(n=>dropped.includes(n)),dropped);
+ assert.equal(starts.includes('Notas.txt'),false);
+ assert.equal([...records.values()].filter(r=>dropped.includes(r.filename)&&r.section==='demos'&&r.ready).length,3);
+ await dialog.getByRole('button',{name:'Listo'}).click();await page.getByRole('button',{name:'Música',exact:true}).click();
+ await drag(page,'drop',['Destino por elegir.wav'],'.music-workspace');
+ await dialog.getByLabel('Sección de destino').waitFor();assert.equal(starts.includes('Destino por elegir.wav'),false);
+ await dialog.getByRole('button',{name:'Cerrar',exact:true}).click();
+ await page.getByRole('button',{name:/^Pistas\b/}).click();await drag(page,'drop',['Directa a pistas.wav'],'.music-track');
+ await dialog.getByRole('button',{name:'Listo'}).waitFor();
+ assert.equal([...records.values()].filter(r=>r.filename==='Directa a pistas.wav'&&r.section==='tracks'&&r.ready).length,1);
+ canUpload=false;await page.reload();await page.getByRole('button',{name:/Maquetas/}).click();
+ assert.equal((await drag(page,'drop',['Sin permiso.wav'])).effect,'none');assert.equal(await dialog.count(),0);
+ await page.goto(base+'/?inactive');await page.locator('.music-workspace[hidden] .music-section').first().waitFor({state:'attached'});
+ assert.equal((await drag(page,'drop',['Otra pantalla.wav'])).handled,false);
+ assert(!starts.includes('Sin permiso.wav')&&!starts.includes('Otra pantalla.wav'));assert.deepEqual(errors,[]);
+ console.log('OK: importación manual, progreso por bytes, reintentos, arrastre automático a la sección abierta, lotes sucesivos, permisos y panel inactivo.');
+}finally{transferGate.release();confirmationGate.release();dropGate.release();await browser.close();await new Promise(r=>server.close(r));}
